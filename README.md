@@ -16,7 +16,11 @@ type words into "lyrics about" and picks whose lyrics mention them go up. i'll w
 
 ## web version
 
-the site is just `src/` on github pages. spotify links need `worker/spotify-proxy.js` deployed on cloudflare, with its address in `src/config.js`. until then the site takes deezer links and pasted lists. setup steps go here later.
+the site is just `src/` on github pages. spotify links there need you to log in with spotify, and spotify only shares playlists you own or collaborate on. deezer links and pasted lists work for anyone.
+
+## saving to spotify
+
+kept songs can be saved as a new spotify playlist, or added to the one you're digging from. needs a spotify app client id in `src/config.js`. setup steps go here later.
 
 ## setup
 
@@ -32,4 +36,5 @@ npm run build        # src-tauri\target\release\deepcut.exe
 
 - explain the ranking properly
 - screenshots
-- deploy the spotify proxy
+- spotify client id
+- last.fm key for the site so it doesn't ask

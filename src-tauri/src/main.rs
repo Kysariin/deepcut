@@ -1,7 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, sync::LazyLock, time::Duration};
+use std::{
+    fs,
+    io::{ErrorKind, Read, Write},
+    net::TcpListener,
+    path::PathBuf,
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
@@ -38,6 +45,18 @@ fn store_config(app: &AppHandle, c: &Config) -> Result<(), String> {
     fs::write(p, serde_json::to_string_pretty(c).map_err(err)?).map_err(err)
 }
 
+// a last.fm key built into the exe (set DEEPCUT_LASTFM_KEY when building),
+// used unless one was saved in settings
+const BUILT_IN_KEY: Option<&str> = option_env!("DEEPCUT_LASTFM_KEY");
+
+fn lastfm_key(app: &AppHandle) -> String {
+    let saved = load_config(app).lastfm_key.trim().to_string();
+    if !saved.is_empty() {
+        return saved;
+    }
+    BUILT_IN_KEY.unwrap_or("").trim().to_string()
+}
+
 #[derive(Serialize)]
 struct Status {
     has_key: bool,
@@ -45,7 +64,7 @@ struct Status {
 
 #[tauri::command]
 fn status(app: AppHandle) -> Status {
-    Status { has_key: !load_config(&app).lastfm_key.trim().is_empty() }
+    Status { has_key: !lastfm_key(&app).is_empty() }
 }
 
 #[tauri::command]
@@ -81,8 +100,8 @@ async fn http_get(app: AppHandle, url: String) -> Result<String, String> {
         return Err(format!("not allowed: {host}"));
     }
     if host == "ws.audioscrobbler.com" {
-        let key = load_config(&app).lastfm_key;
-        if key.trim().is_empty() {
+        let key = lastfm_key(&app);
+        if key.is_empty() {
             return Err("no last.fm api key yet".into());
         }
         u.query_pairs_mut().append_pair("api_key", key.trim()).append_pair("format", "json");
@@ -94,6 +113,48 @@ async fn http_get(app: AppHandle, url: String) -> Result<String, String> {
         return Err(format!("{host} said {code}"));
     }
     Ok(body)
+}
+
+/// spotify login: open the login page in the browser and wait for spotify to
+/// send it back to 127.0.0.1:8793/callback. returns the callback's query string
+#[tauri::command]
+async fn spotify_login(app: AppHandle, url: String) -> Result<String, String> {
+    if !url.starts_with("https://accounts.spotify.com/authorize?") {
+        return Err("not a spotify login link".into());
+    }
+    let listener = TcpListener::bind("127.0.0.1:8793").map_err(|e| format!("couldn't listen for the login: {e}"))?;
+    listener.set_nonblocking(true).map_err(err)?;
+    app.opener().open_url(&url, None::<&str>).map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || wait_for_callback(listener)).await.map_err(err)?
+}
+
+fn wait_for_callback(listener: TcpListener) -> Result<String, String> {
+    let until = Instant::now() + Duration::from_secs(300);
+    loop {
+        match listener.accept() {
+            Ok((mut s, _)) => {
+                let _ = s.set_nonblocking(false);
+                let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+                let mut buf = [0u8; 8192];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req.split_whitespace().nth(1).unwrap_or("");
+                if let Some(q) = path.strip_prefix("/callback?") {
+                    let body = "<!doctype html><meta charset=utf-8><title>deepcut</title><body style=\"background:#100f16;color:#c9c6d6;font:16px sans-serif;padding:40px\">Logged in. You can close this tab and go back to deepcut.";
+                    let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                    return Ok(q.to_string());
+                }
+                let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                if Instant::now() > until {
+                    return Err("Spotify login timed out.".into());
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            Err(e) => return Err(err(e)),
+        }
+    }
 }
 
 #[tauri::command]
@@ -108,7 +169,7 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![status, set_key, http_get, open_external])
+        .invoke_handler(tauri::generate_handler![status, set_key, http_get, spotify_login, open_external])
         .run(tauri::generate_context!())
         .expect("error while running deepcut");
 }

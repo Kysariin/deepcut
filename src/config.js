@@ -1,5 +1,9 @@
-// for the web version only. spotify's playlist pages can't be read straight
-// from a web page, so they go through a small proxy (worker/spotify-proxy.js).
-// put its address here once it's deployed. leave it empty and spotify links
-// just won't work on the web; deezer links and pasted lists still do
-export const SPOTIFY_PROXY = '';
+// spotify app client id (developer.spotify.com/dashboard). it isn't a secret.
+// redirect uris to add there: https://kysariin.github.io/deepcut/,
+// http://127.0.0.1:8791/ and http://127.0.0.1:8793/callback
+export const SPOTIFY_CLIENT_ID = '';
+
+// a last.fm key for the web version, so visitors don't have to paste one.
+// anything here is readable by anyone who opens the site. empty means the
+// site asks each visitor for their own
+export const LASTFM_KEY = '';

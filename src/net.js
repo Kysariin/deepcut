@@ -2,9 +2,9 @@
 //   the app: rust does every request (and adds the last.fm key)
 //   scripts/preview.mjs: a local proxy at /get does the same
 //   a plain web page (github pages): straight to each service, deezer by
-//   jsonp, spotify through SPOTIFY_PROXY, the last.fm key kept in this browser
+//   jsonp. spotify playlists are read through spotify's own api (spotify.js)
 
-import { SPOTIFY_PROXY } from './config.js';
+import { LASTFM_KEY } from './config.js';
 
 const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : null;
@@ -30,16 +30,11 @@ async function webGet(url) {
   const u = new URL(url);
   if (u.host === 'api.deezer.com') return jsonp(u);
   if (u.host === 'ws.audioscrobbler.com') {
-    const key = localStorage.getItem(KEY) || '';
+    const key = localStorage.getItem(KEY) || LASTFM_KEY;
     if (!key) throw new Error('no last.fm api key yet');
     u.searchParams.set('api_key', key); u.searchParams.set('format', 'json');
   }
-  let target = u.href;
-  if (u.host === 'open.spotify.com') {
-    if (!SPOTIFY_PROXY) throw new Error('Spotify links only work in the app for now. Try a Deezer playlist link, or paste lines of artist – title.');
-    target = SPOTIFY_PROXY + '?url=' + encodeURIComponent(u.href);
-  }
-  const r = await fetch(target);
+  const r = await fetch(u.href);
   const t = await r.text();
   if (!r.ok) throw new Error(`${u.host} said ${r.status}`);
   return t;
@@ -58,7 +53,7 @@ export const api = mode === 'app' ? {
 } : mode === 'preview' ? {
   status: () => fetch('/status').then(r => r.json()), setKey: async () => { throw new Error('Set LASTFM_API_KEY for the preview server.') }, open: url => window.open(url, '_blank'),
 } : {
-  status: async () => ({ has_key: validKey(localStorage.getItem(KEY) || '') }),
+  status: async () => ({ has_key: validKey(localStorage.getItem(KEY) || LASTFM_KEY) }),
   setKey: async key => {
     key = key.trim();
     if (key && !validKey(key)) throw new Error("that doesn't look like a last.fm api key (32 hex characters)");

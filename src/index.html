@@ -116,6 +116,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .keptbar{display:flex;gap:18px;padding:12px 6px;font-size:14px}
 .keptbar button{color:var(--iris)}
 .keptbar button:hover{color:var(--ink)}
+.keptbar button:disabled{color:var(--dim);cursor:default}
+.keptmsg{margin:0 6px 10px;font-size:14px;line-height:1.5;color:var(--body)}
+.keptmsg a{color:var(--iris)}
 .keptbar .x{color:var(--muted);margin-left:auto}
 
 /* details: what the ranking sees, plus the less used settings */
@@ -176,7 +179,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <button class="go more" id="more" hidden>more</button>
       </div>
       <div id="keptView" hidden>
-        <div class="keptbar"><button id="copylist">copy list</button><button id="copylinks">copy spotify links</button><button id="ordermix">order for mixing</button><button class="x" id="clearkept">clear</button></div>
+        <div class="keptbar"><button id="copylist">copy list</button><button id="spsave">save to spotify</button><button id="spadd" hidden>add to this playlist</button><button id="ordermix">order for mixing</button><button class="x" id="clearkept">clear</button></div>
+        <p class="keptmsg" id="keptmsg" hidden></p>
         <div id="keptRows"></div>
       </div>
       <dl class="details" id="detailsView" hidden>
@@ -189,6 +193,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt>Tempo</dt><dd id="dTempo">–</dd>
         <dt>Picks right now</dt><dd id="dTypical"></dd>
         <dt>Artists on the playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
+        <dt>Spotify</dt><dd><span id="spstate"></span> <button id="splog" class="link"></button></dd>
         <dt>Last.fm key</dt><dd><button id="rekey">change</button></dd>
         <dt>Sources</dt><dd>Track lists from Spotify and Deezer, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib, key and tempo from ReccoBeats.</dd>
       </dl>
@@ -213,6 +218,9 @@ import { features, mixes, label, distance } from './mix.js';
 
 const $ = s => document.querySelector(s);
 import { get, api, mode } from './net.js';
+import * as spotify from './spotify.js';
+// this page is also where spotify's login window lands; that copy just hands the code back
+if (spotify.handleRedirect()) await new Promise(() => { });
 const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : null;
 if (mode === 'web') $('#keywhere').textContent = "It's kept in this browser and only sent to Last.fm.";
@@ -281,7 +289,8 @@ $('#form').onsubmit = async e => {
   if (!src) { status('Paste a Spotify or Deezer link, or lines of artist – title.', true); return }
   digging = true; $('#dig').disabled = true; prog(0.02); status('Reading the playlist.');
   try {
-    const pl = await loadPlaylist(src, get);
+    // on the web spotify's own api reads the playlist (yours only); the app and preview read the public page
+    const pl = src.kind === 'spotify' && mode === 'web' ? await spotify.loadSpotify(src) : await loadPlaylist(src, get);
     localStorage.setItem('deepcut:last', srcBox.value.trim());
     showPlaylist(pl);
     status('Asking Last.fm and Deezer who sounds close.');
@@ -560,6 +569,7 @@ function keptTab() {
   tab.hidden = !keep.size && view !== 'kept'; tab.textContent = `kept (${keep.size})`;
 }
 function showView(v) {
+  paintSpotify();
   view = v;
   $('#picksView').hidden = v !== 'picks'; $('#keptView').hidden = v !== 'kept'; $('#detailsView').hidden = v !== 'details';
   $('#keptTab').setAttribute('aria-pressed', v === 'kept'); $('#detailsTab').setAttribute('aria-pressed', v === 'details');
@@ -569,6 +579,7 @@ function showView(v) {
 $('#keptTab').onclick = () => showView(view === 'kept' ? 'picks' : 'kept');
 $('#detailsTab').onclick = () => showView(view === 'details' ? 'picks' : 'details');
 function renderKept() {
+  paintSpotify();
   const box = $('#keptRows'); box.innerHTML = '';
   if (!keep.size) { box.innerHTML = '<div class="empty"><p>Nothing kept yet.</p></div>'; return }
   const list = [...keep], els = [];
@@ -618,7 +629,31 @@ const copy = async (btn, text) => {
   try { await navigator.clipboard.writeText(text); const was = btn.textContent; btn.textContent = 'copied'; setTimeout(() => btn.textContent = was, 1400) } catch (e) { oops(e) }
 };
 $('#copylist').onclick = e => copy(e.currentTarget, [...keep.values()].map(k => `${k.artist} – ${k.title}`).join('\n'));
-$('#copylinks').onclick = e => copy(e.currentTarget, [...keep.values()].map(k => 'https://open.spotify.com/search/' + encodeURIComponent(`${k.artist} ${k.title}`)).join('\n'));
+/* ---------- spotify ---------- */
+const paintSpotify = () => {
+  $('#spstate').textContent = !spotify.ready ? 'Not set up (no client id in config.js).' : spotify.loggedIn() ? 'Logged in.' : 'Not logged in.';
+  $('#splog').hidden = !spotify.ready; $('#splog').textContent = spotify.loggedIn() ? 'log out' : 'log in';
+  $('#spadd').hidden = !model?.playlist.id.startsWith('playlist:');
+  if (!$('#spadd').hidden) $('#spadd').textContent = `add to ${model.playlist.name}`;
+};
+$('#splog').onclick = () => { if (spotify.loggedIn()) { spotify.logout(); paintSpotify() } else spotify.login().then(paintSpotify, oops) };
+const keptMsg = html => { $('#keptmsg').hidden = !html; $('#keptmsg').innerHTML = html || '' };
+async function saveKept(btn, to) {
+  if (!keep.size) return;
+  const was = btn.textContent; btn.disabled = true; btn.textContent = 'saving'; keptMsg('');
+  try {
+    const list = [...keep.values()];
+    const fs = await Promise.all(list.map(k => featFor(k.artist, k.title)));
+    const songs = list.map((k, i) => ({ ...k, spotify: fs[i]?.spotify || '' }));
+    const res = await spotify.save(songs, { to, name: `${model.playlist.name} picks`, onProgress: f => btn.textContent = `saving ${Math.round(f * 100)}%` });
+    const miss = res.missing.length ? ` Not on Spotify: ${res.missing.map(m => esc(`${m.artist} – ${m.title}`)).join(', ')}.` : '';
+    keptMsg(`${to === 'new' ? 'Saved' : 'Added'} ${res.added} song${res.added === 1 ? '' : 's'}. <a href="${esc(res.url)}">Open in Spotify</a>.${miss}`);
+  } catch (e) { keptMsg(esc(e.message || e)) }
+  finally { btn.disabled = false; btn.textContent = was; paintSpotify() }
+}
+$('#spsave').onclick = e => saveKept(e.currentTarget, 'new');
+$('#spadd').onclick = e => saveKept(e.currentTarget, model.playlist.id.split(':')[1]);
+paintSpotify();
 $('#clearkept').onclick = () => { keep.clear(); rerank(); showView('picks') };
 
 /* ---------- sliders and settings ---------- */
