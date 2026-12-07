@@ -139,3 +139,23 @@ export function themeMatch(profile, text) {
   const sharedWords = [...w.keys()].sort((a, b) => (profile.words.get(b) || 0) - (profile.words.get(a) || 0)).slice(0, 3);
   return { sim: 0.7 * themeSim + 0.3 * Math.min(1, wordSim * 3), shared, sharedWords };
 }
+
+/* ---------- your own words ---------- */
+
+// "rain, neon lights, machines" -> terms. a theme name from the list above
+// counts any of its words; a phrase has to appear as written
+export function parseWords(s) {
+  return (s || '').split(/[,\n]+/).map(x => x.trim().toLowerCase()).filter(Boolean).slice(0, 12).map(raw => {
+    if (THEMES[raw]) return { raw, any: new Set(THEMES[raw].split(' ').map(stem)) };
+    const parts = tokens(raw);
+    if (/\s/.test(raw)) return { raw, phrase: raw.replace(/[’']/g, '') };
+    return { raw, any: new Set(parts.length ? parts : [stem(raw)]) };
+  });
+}
+
+// which of the terms a song's lyrics mention
+export function wordHits(terms, text) {
+  const toks = new Set(tokens(text));
+  const flat = (text || '').toLowerCase().replace(/[’']/g, '');
+  return terms.filter(t => t.phrase ? flat.includes(t.phrase) : [...t.any].some(w => toks.has(w))).map(t => t.raw);
+}

@@ -221,7 +221,7 @@ function tagSim(profile, tags) {
  * opts.newOnly   leave out artists already on the playlist
  * opts.lyrics 0..1   how much lyric themes count, using opts.themeOf(c) -> 0..1 or null
  */
-export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), newOnly = true, lyrics = 0, themeOf = () => null } = {}) {
+export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), newOnly = true, lyrics = 0, themeOf = () => null, wordsOf = () => null } = {}) {
   const { cands, profile } = model;
   // tags of kept artists pull, tags of dismissed ones push
   const fb = new Map();
@@ -251,7 +251,11 @@ export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), n
     const fbMult = Math.exp(Math.max(-1.2, Math.min(1.2, 0.35 * f)));
     const sim = themeOf(c);
     const lyrMult = lyrics && meanSim && sim != null ? Math.max(0.35, Math.min(2.5, Math.pow((sim + 0.05) / (meanSim + 0.05), 1.8 * lyrics))) : 1;
-    const score = b * tagMult * nicheMult * fbMult * lyrMult * (keep.has(c.key) ? 100 : 1);
+    // your own words: lyrics that mention them go well up, ones that don't go
+    // down, and ones not read yet sit a little lower until they are
+    const w = wordsOf(c);
+    const wordMult = w === null ? 1 : w === undefined ? 0.75 : w > 0 ? 1.6 + 1.4 * w : 0.45;
+    const score = b * tagMult * nicheMult * fbMult * lyrMult * wordMult * (keep.has(c.key) ? 100 : 1);
     rows.push({ c, score, ts, listeners: lis, kept: keep.has(c.key) });
   }
   rows.sort((a, b) => b.score - a.score);
