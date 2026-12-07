@@ -1,0 +1,141 @@
+// lyric themes. lyrics come from lrclib.net (free, no key). each song is
+// turned into two things: counts over a small hand-written theme list
+// ("machines", "the body", "sin and faith"...) and plain word weights. a pick's
+// theme score is how close those are to the playlist's average.
+
+import { norm } from './engine.js';
+
+const LRC = 'https://lrclib.net/api/search?';
+
+const THEMES = {
+  'machines': 'machine wire metal steel chrome circuit electric signal static program code data robot android synthetic plastic engine gear digital screen frequency transmit network reset virus system mechanical automat replica artificial',
+  'the body': 'flesh skin blood bone vein body nerve mouth teeth eye hand breath spine tongue wound scar bleed lung throat',
+  'death': 'die dead death grave kill corpse bury funeral decay rot ghost ash dust suicide coffin',
+  'violence': 'gun war fight hit destroy bullet knife scream rage hate riot bomb murder attack weapon pain hurt',
+  'control': 'control obey order power master slave rule chain submit command kneel cage prison law force authority own leash',
+  'isolation': 'alone lonely empty cold silence distance nobody lost apart away hollow numb forgotten gone left without',
+  'love and desire': 'love kiss touch desire lust heart lip baby darling sex pleasure crave beautiful lover',
+  'sin and faith': 'god sin pray heaven hell devil angel saint holy soul christ church faith demon damn worship cross bless',
+  'drugs and escape': 'drug pill high codeine needle dose drunk wine smoke fix trip swallow glue chemical poison',
+  'night and dreams': 'night dream sleep dark moon star shadow midnight wake nightmare black',
+  'the city': 'city street neon concrete traffic crowd building tower road car highway subway',
+  'madness': 'mad insane crazy mind brain head voice paranoia psycho sick fever twisted',
+  'falling apart': 'break fall broken crack fade crumble shatter ruin wither collapse tear fail',
+  'the future': 'future tomorrow world apocalypse generation evolution human alien space',
+};
+
+const STOP = new Set(`a about above after again against all am an and any are aren as at be because been before being below between both but by can
+cannot could did do does doing don down during each few for from further get gets got had has have having he her here hers herself him himself his how
+i if in into is isn it its itself just let me more most my myself no nor not now of off oh on once only or other our ours ourselves out over own same she
+should so some such than that the their theirs them themselves then there these they this those through to too under until up very was we were what when
+where which while who whom why will with would you your yours yourself yourselves yeah ooh ah la na hey uh gonna wanna gotta ill im ive id youre dont cant
+wont aint thats its whats theres one two go going come came make made know say said see tell take give look like way thing things back still ever never
+always every something nothing anything everything time can't won't don't i'm i've you're it's that's there's ya yea whoa
+feel feeling want need find place wait day days well lead light life hope wish somebody someone right left around inside again keep try
+think mean call little gave give leave stay turn run hear talk walk stand start stop real still another everyone everybody tonight today ready inside outside
+put seem show bring believe change move open close long last first better good bad wrong done many much enough even sure only cause cuz till`.split(/\s+/));
+
+// rough share of ordinary songs that touch each theme. dividing by it means
+// a playlist full of love songs reads as such only if it's unusually so
+const BASE = { 'love and desire': .55, 'night and dreams': .3, 'isolation': .3, 'falling apart': .22, 'the body': .2, 'madness': .14,
+  'sin and faith': .12, 'death': .12, 'violence': .12, 'the city': .1, 'drugs and escape': .1, 'control': .08, 'the future': .08, 'machines': .05 };
+
+const stem = w => w.length > 4 ? w.replace(/(ing|ed|es|s|ly)$/, '') : w;
+
+// stem -> theme name
+const LEX = new Map();
+for (const [theme, words] of Object.entries(THEMES)) for (const w of words.split(' ')) LEX.set(stem(w), theme);
+
+export function tokens(text) {
+  return (text || '').toLowerCase()
+    .replace(/\[[^\]]*\]/g, ' ')          // [chorus]
+    .replace(/[’']/g, '')
+    .split(/[^a-z]+/)
+    .filter(w => w.length > 2 && !STOP.has(w))
+    .map(stem);
+}
+
+function analyse(text) {
+  const toks = tokens(text);
+  const tf = new Map(); for (const t of toks) tf.set(t, (tf.get(t) || 0) + 1);
+  const th = new Map();
+  for (const [t, n] of tf) { const k = LEX.get(t); if (k) th.set(k, (th.get(k) || 0) + Math.sqrt(n)) }
+  for (const [k, v] of th) th.set(k, v / Math.sqrt(BASE[k] || .1));
+  return { tf, th: unit(th), n: toks.length };
+}
+
+const unit = m => { const l = Math.hypot(...m.values()) || 1; return new Map([...m].map(([k, v]) => [k, v / l])) };
+const dot = (a, b) => { let s = 0; for (const [k, v] of a) s += v * (b.get(k) || 0); return s };
+
+/* ---------- fetching ---------- */
+
+// lrclib allows a few requests a second, so requests go out one at a time
+// with a gap, back off when refused, and answers are kept in localStorage
+// so a playlist only has to be read once.
+// returns {text} | {instrumental: true} | {none: true} | null (couldn't ask)
+export function makeLyrics(get, store = globalThis.localStorage) {
+  const cache = new Map();
+  let chain = Promise.resolve(), gap = 260;
+  const slot = () => { const p = chain.then(() => new Promise(r => setTimeout(r, gap))); chain = p; return p };
+  const ask = async url => {
+    for (let tries = 0; tries < 4; tries++) {
+      await slot();
+      try { const d = JSON.parse(await get(url)); gap = Math.max(260, gap * 0.8); return d }
+      catch (e) { if (!/429|rate/i.test(String(e))) return null; gap = Math.min(2500, gap * 2) }
+    }
+    return null;
+  };
+  const load = k => { try { return JSON.parse(store?.getItem('deepcut:lyr:' + k) || 'null') } catch { return null } };
+  const keep = (k, v) => { try { store?.setItem('deepcut:lyr:' + k, JSON.stringify(v)) } catch { } };
+  return (artist, title) => {
+    const k = norm(artist) + '|' + norm(title);
+    if (!cache.has(k)) {
+      const saved = load(k);
+      cache.set(k, saved ? Promise.resolve(saved) : (async () => {
+        const d = await ask(LRC + new URLSearchParams({ artist_name: artist, track_name: title }));
+        if (!Array.isArray(d)) { cache.delete(k); return null } // try again next time
+        const mine = d.filter(x => norm(x.artistName) === norm(artist) || norm(x.artistName).includes(norm(artist)));
+        const hit = mine.find(x => x.plainLyrics) || mine.find(x => x.instrumental);
+        const v = !hit ? { none: true } : hit.instrumental ? { instrumental: true } : { text: hit.plainLyrics.slice(0, 4000) };
+        keep(k, v); return v;
+      })());
+    }
+    return cache.get(k);
+  };
+}
+
+/* ---------- the playlist's profile ---------- */
+
+export async function playlistThemes(pl, lyrics, onProgress = () => {}) {
+  let done = 0;
+  const docs = (await Promise.all(pl.tracks.filter(t => t.artists[0]).slice(0, 40).map(async t => {
+    const l = await lyrics(t.artists[0], t.title); onProgress(++done / pl.tracks.length, t.title);
+    return l?.text ? analyse(l.text) : null;
+  }))).filter(d => d && d.n > 15);
+
+  // words that turn up in several songs, weighted by how many
+  const df = new Map(); for (const d of docs) for (const t of d.tf.keys()) df.set(t, (df.get(t) || 0) + 1);
+  const words = new Map();
+  for (const d of docs) for (const [t, n] of d.tf) if (df.get(t) >= 2) words.set(t, (words.get(t) || 0) + (1 + Math.log(n)) * Math.log(1 + docs.length / df.get(t)));
+  const th = new Map(); for (const d of docs) for (const [k, v] of d.th) th.set(k, (th.get(k) || 0) + v / docs.length);
+
+  return {
+    count: docs.length, total: Math.min(40, pl.tracks.length),
+    th: unit(th), words: unit(words),
+    top: [...th].sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]),
+    topWords: [...df].filter(([t, n]) => n >= 3 && t.length > 3).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0]),
+  };
+}
+
+/* ---------- one song against the playlist ---------- */
+
+export function themeMatch(profile, text) {
+  const d = analyse(text); if (d.n < 15) return null;
+  const w = new Map(); for (const [t, n] of d.tf) if (profile.words.has(t)) w.set(t, 1 + Math.log(n));
+  const wn = Math.hypot(...[...d.tf.values()].map(n => 1 + Math.log(n))) || 1;
+  const wordSim = dot(w, profile.words) / wn;
+  const themeSim = dot(d.th, profile.th);
+  const shared = [...d.th].map(([k, v]) => [k, v * (profile.th.get(k) || 0)]).filter(x => x[1] > 0.02).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+  const sharedWords = [...w.keys()].sort((a, b) => (profile.words.get(b) || 0) - (profile.words.get(a) || 0)).slice(0, 3);
+  return { sim: 0.7 * themeSim + 0.3 * Math.min(1, wordSim * 3), shared, sharedWords };
+}

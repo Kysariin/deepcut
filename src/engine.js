@@ -1,0 +1,285 @@
+// deepcut's recommender. no ui in here: every network call goes through the
+// `get(url) -> text` function the caller passes in, so the same code runs in
+// the app (rust does the fetching) and in node for testing.
+
+const LFM = 'https://ws.audioscrobbler.com/2.0/?';
+const DZ = 'https://api.deezer.com/';
+
+/* ---------- names ---------- */
+
+export const norm = s => (s || '')
+  .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  .toLowerCase()
+  .replace(/^the\s+/, '')
+  .replace(/&/g, 'and')
+  .replace(/[^a-z0-9À-￿]+/g, ' ')
+  .trim();
+
+// "Song (2011 Remaster) - Live" -> "song"
+export const normTitle = s => norm((s || '')
+  .replace(/\s+[-–]\s+.*(remaster|version|mix|edit|live|mono|stereo|demo|single).*$/i, '')
+  .replace(/\s*[\(\[][^\)\]]*(remaster|version|mix|edit|live|mono|stereo|demo|single|feat|ft\.)[^\)\]]*[\)\]]/gi, ''));
+
+export const trackKey = (artist, title) => norm(artist) + '\u0000' + normTitle(title);
+
+// tags that say how people feel about a band, not what it sounds like
+const JUNK = new Set(['seen live', 'favorites', 'favourite', 'favorite', 'favourites', 'my favorite', 'awesome',
+  'love', 'loved', 'beautiful', 'cool', 'good', 'great', 'best', 'albums i own', 'spotify', 'under 2000 listeners',
+  'all', 'music', 'male vocalists', 'female vocalists', 'male vocalist', 'female vocalist', 'american', 'usa',
+  'german', 'germany', 'british', 'uk', 'english', 'canadian', 'canada', 'swedish', 'sweden', 'belgian', 'belgium',
+  'french', 'norwegian', 'finnish', 'dutch', 'australian', 'japanese', 'italian', 'polish', 'russian', 'spanish',
+  '00s', '90s', '80s', '70s', '10s', '2000s', '1990s', '1980s', 'heard on pandora', 'check out', 'fip']);
+const goodTag = t => t && t.length < 32 && !JUNK.has(t) && !/^\d{4}$/.test(t);
+
+/* ---------- reading the playlist ---------- */
+
+// a spotify playlist/album link or uri, or plain "artist - title" lines
+export function parseSource(input) {
+  const s = (input || '').trim();
+  const m = s.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?(?:embed\/)?|spotify:)(playlist|album)[\/:]([A-Za-z0-9]{10,})/);
+  if (m) return { kind: 'spotify', type: m[1], id: m[2] };
+  const tracks = s.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const p = l.split(/\s+[-–—]\s+/);
+    return p.length >= 2 ? { artists: [p[0].trim()], title: p.slice(1).join(' - ').trim() } : null;
+  }).filter(Boolean);
+  if (tracks.length) return { kind: 'text', tracks };
+  return null;
+}
+
+export async function loadPlaylist(src, get) {
+  if (src.kind === 'text') return { name: 'pasted list', owner: '', cover: '', tracks: src.tracks, id: 'text:' + hash(src.tracks.map(t => t.artists[0] + t.title).join('|')) };
+  // the embed page carries the whole track list as json, no login needed
+  const html = await get(`https://open.spotify.com/embed/${src.type}/${src.id}`);
+  const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) throw new Error("couldn't read that spotify page");
+  const e = JSON.parse(m[1])?.props?.pageProps?.state?.data?.entity;
+  if (!e?.trackList?.length) throw new Error('that playlist looks empty (or private)');
+  return {
+    id: `${src.type}:${src.id}`,
+    name: e.name || e.title || 'untitled',
+    owner: e.subtitle || e.authors?.map(a => a.name).join(', ') || '',
+    cover: e.coverArt?.sources?.slice().sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url || '',
+    tracks: e.trackList.filter(t => t.entityType !== 'episode').map(t => ({
+      title: t.title,
+      artists: (t.subtitle || '').split(/,\s+/).map(x => x.trim()).filter(Boolean),
+      uri: t.uri,
+    })),
+  };
+}
+
+function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); }
+
+/* ---------- fetching helpers ---------- */
+
+function pool(n) {
+  let active = 0; const q = [];
+  const next = () => { if (active >= n || !q.length) return; active++; const [f, ok, no] = q.shift(); f().then(ok, no).finally(() => { active--; next() }) };
+  return f => new Promise((ok, no) => { q.push([f, ok, no]); next() });
+}
+
+export function makeClient(get, { concurrency = 6 } = {}) {
+  const cache = new Map(); const run = pool(concurrency);
+  const json = url => {
+    if (!cache.has(url)) cache.set(url, run(() => get(url)).then(t => JSON.parse(t)).catch(() => null));
+    return cache.get(url);
+  };
+  const lfm = (method, params) => json(LFM + new URLSearchParams({ method, autocorrect: '1', ...params })).then(d => (d && !d.error) ? d : null);
+  const dz = (path, params = {}) => json(DZ + path + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')).then(d => (d && !d.error) ? d : null);
+  return { lfm, dz, get };
+}
+
+const arr = x => x == null ? [] : Array.isArray(x) ? x : [x];
+
+/* ---------- gathering candidates ---------- */
+
+// returns a model: everything the ranker needs, so moving the slider or
+// keeping/dismissing a pick re-ranks without touching the network
+export async function gather(pl, client, onProgress = () => {}) {
+  const { lfm, dz } = client;
+
+  const seeds = new Map(); // norm artist -> {name, w}
+  const have = new Set(); // track keys already on the playlist
+  for (const t of pl.tracks) {
+    t.artists.forEach((a, i) => {
+      const k = norm(a); if (!k) return;
+      const s = seeds.get(k) || { name: a, w: 0 };
+      s.w += i === 0 ? 1 : 0.5; seeds.set(k, s);
+    });
+    if (t.artists[0]) have.add(trackKey(t.artists[0], t.title));
+  }
+  const seedList = [...seeds.entries()].sort((a, b) => b[1].w - a[1].w).slice(0, 40);
+  const seedTracks = pl.tracks.filter(t => t.artists[0]).slice(0, 60);
+
+  const cands = new Map(); // norm artist -> candidate
+  const cand = name => {
+    const k = norm(name);
+    if (!cands.has(k)) cands.set(k, { key: k, name, lfm: 0, dz: 0, trk: 0, via: new Map(), tracks: new Map(), own: seeds.has(k) });
+    return cands.get(k);
+  };
+  const credit = (c, seedName, amount) => c.via.set(seedName, (c.via.get(seedName) || 0) + amount);
+  const tagProfile = new Map();
+
+  let done = 0; const total = seedList.length * 3 + seedTracks.length;
+  const tick = label => onProgress(++done / total, label);
+
+  const jobs = [];
+  for (const [, s] of seedList) {
+    jobs.push(lfm('artist.getsimilar', { artist: s.name, limit: '60' }).then(d => {
+      for (const a of arr(d?.similarartists?.artist)) {
+        const m = +a.match || 0; if (m <= 0) continue;
+        const c = cand(a.name); c.lfm += m * s.w; credit(c, s.name, m * s.w);
+      }
+      tick(s.name);
+    }));
+    jobs.push(lfm('artist.gettoptags', { artist: s.name }).then(d => {
+      const tags = arr(d?.toptags?.tag).slice(0, 15);
+      for (const t of tags) {
+        const n = norm(t.name); if (!goodTag(n)) continue;
+        tagProfile.set(n, (tagProfile.get(n) || 0) + (+t.count || 0) / 100 * s.w);
+      }
+      tick(s.name);
+    }));
+    jobs.push(dz('search/artist', { q: s.name, limit: '3' }).then(async d => {
+      const hit = arr(d?.data).find(a => norm(a.name) === norm(s.name));
+      if (hit) {
+        const r = await dz(`artist/${hit.id}/related`, { limit: '25' });
+        arr(r?.data).forEach((a, i, all) => {
+          const m = 1 - i / all.length;
+          const c = cand(a.name); c.dz += m * s.w; credit(c, s.name, m * s.w * 0.7);
+          c.dzFans = a.nb_fan; c.dzId = a.id;
+        });
+      }
+      tick(s.name);
+    }));
+  }
+  for (const t of seedTracks) {
+    jobs.push(lfm('track.getsimilar', { artist: t.artists[0], track: t.title, limit: '30' }).then(d => {
+      for (const x of arr(d?.similartracks?.track)) {
+        const m = +x.match || 0; const an = x.artist?.name; if (!an || m <= 0) continue;
+        const k = trackKey(an, x.name); if (have.has(k)) continue;
+        const c = cand(an); c.trk += m; credit(c, t.artists[0], m * 0.8);
+        const tr = c.tracks.get(k) || { title: x.name, score: 0, via: new Set() };
+        tr.score += m; tr.via.add(JSON.stringify([t.artists[0], t.title])); c.tracks.set(k, tr);
+      }
+      tick(t.title);
+    }));
+  }
+  await Promise.all(jobs);
+
+  // second pass: listeners and tags for the strongest candidates
+  const pre = [...cands.values()].map(c => ({ c, b: base(c) })).sort((a, b) => b.b - a.b).slice(0, 140).map(x => x.c);
+  let d2 = 0;
+  await Promise.all(pre.map(c => lfm('artist.getinfo', { artist: c.name }).then(d => {
+    const a = d?.artist;
+    if (a) {
+      c.listeners = +a.stats?.listeners || 0;
+      c.tags = arr(a.tags?.tag).map(t => norm(t.name)).filter(goodTag);
+      c.url = a.url;
+      if (a.name) c.name = a.name;
+    }
+    onProgress(++d2 / pre.length, c.name, 2);
+  })));
+
+  // normalise the seed tag profile to unit length
+  const top = [...tagProfile.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40);
+  const len = Math.hypot(...top.map(t => t[1])) || 1;
+  const profile = new Map(top.map(([t, v]) => [t, v / len]));
+
+  return { playlist: pl, seeds, have, cands: pre, profile };
+}
+
+function base(c) {
+  const breadth = 1 + 0.18 * Math.max(0, c.via.size - 1);
+  return (c.lfm + 0.7 * c.dz + 0.6 * c.trk) * breadth;
+}
+
+/* ---------- ranking ---------- */
+
+// candidate tags are an ordered top-5 list: weight them by position
+const tagVec = tags => new Map((tags || []).map((t, i) => [t, 1 / (1 + i * 0.35)]));
+
+function tagSim(profile, tags) {
+  const v = tagVec(tags); let dot = 0, n = 0;
+  for (const [t, w] of v) { n += w * w; dot += w * (profile.get(t) || 0) }
+  return n ? dot / Math.sqrt(n) : 0;
+}
+
+/**
+ * opts.niche 0..1   0 aims for well-known artists, 1 for obscure ones
+ * opts.keep / opts.nope   sets of artist keys the user kept or dismissed
+ * opts.newOnly   leave out artists already on the playlist
+ * opts.lyrics 0..1   how much lyric themes count, using opts.themeOf(c) -> 0..1 or null
+ */
+export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), newOnly = true, lyrics = 0, themeOf = () => null } = {}) {
+  const { cands, profile } = model;
+  // tags of kept artists pull, tags of dismissed ones push
+  const fb = new Map();
+  for (const c of cands) {
+    const s = keep.has(c.key) ? 1 : nope.has(c.key) ? -1 : 0; if (!s || !c.tags) continue;
+    tagVec(c.tags).forEach((w, t) => fb.set(t, (fb.get(t) || 0) + s * w));
+  }
+  const maxBase = Math.max(...cands.map(base), 1e-9);
+  // lyric match is relative: a pick is pushed up or down by how it compares
+  // with the other picks whose lyrics were found
+  const sims = cands.map(themeOf).filter(x => x != null);
+  const meanSim = sims.length >= 5 ? sims.reduce((a, b) => a + b, 0) / sims.length : 0;
+  const rows = [];
+  for (const c of cands) {
+    if (newOnly && c.own) continue;
+    if (nope.has(c.key)) continue;
+    const b = Math.sqrt(base(c) / maxBase); // tame a few runaway names
+    const ts = tagSim(profile, c.tags);
+    const tagMult = c.tags?.length ? 0.35 + 1.3 * ts : 0.6;
+    const lis = c.listeners ?? (c.dzFans ? c.dzFans * 4 : 50000);
+    // the slider picks a listener level to aim for, from ~1.6m (known) to ~10k
+    // (obscure); artists are scored by how far they are from it, on a log scale
+    const aim = 6.2 - 2.2 * niche;
+    const off = Math.log10(lis + 1) - aim;
+    const nicheMult = Math.exp(-0.9 * off * off) * (lis < 300 ? 0.6 : 1);
+    let f = 0; tagVec(c.tags).forEach((w, t) => f += w * (fb.get(t) || 0));
+    const fbMult = Math.exp(Math.max(-1.2, Math.min(1.2, 0.35 * f)));
+    const sim = themeOf(c);
+    const lyrMult = lyrics && meanSim && sim != null ? Math.max(0.35, Math.min(2.5, Math.pow((sim + 0.05) / (meanSim + 0.05), 1.8 * lyrics))) : 1;
+    const score = b * tagMult * nicheMult * fbMult * lyrMult * (keep.has(c.key) ? 100 : 1);
+    rows.push({ c, score, ts, listeners: lis, kept: keep.has(c.key) });
+  }
+  rows.sort((a, b) => b.score - a.score);
+  return rows.map(r => ({ ...r, why: explain(r.c, profile) }));
+}
+
+function explain(c, profile) {
+  const via = [...c.via.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  const shared = (c.tags || []).filter(t => profile.has(t)).slice(0, 3);
+  return { top: via.slice(0, 2), more: Math.max(0, via.length - 2), shared, viaCount: via.length };
+}
+
+/* ---------- picking a song per artist ---------- */
+
+// the best track for an artist: one last.fm already linked to a song on the
+// playlist if there is one, else a well-liked track that isn't already there
+export async function pickTrack(model, c, client, { niche = 0.5 } = {}) {
+  if (c.pick) return c.pick;
+  const linked = [...c.tracks.entries()].sort((a, b) => b[1].score - a[1].score)[0];
+  if (linked) { const [artist, title] = JSON.parse([...linked[1].via][0]); return (c.pick = { title: linked[1].title, from: { artist, title } }) }
+  const d = await client.lfm('artist.gettoptracks', { artist: c.name, limit: '8' });
+  const tops = arr(d?.toptracks?.track).filter(t => !model.have.has(trackKey(c.name, t.name)));
+  // with niche turned up, skip the single everyone already knows
+  const t = tops[niche >= 0.7 && tops.length > 3 ? 1 : 0];
+  return (c.pick = t ? { title: t.name } : null);
+}
+
+// 30 second preview, cover and links, from deezer
+export async function lookupTrack(client, artist, title) {
+  const strict = await client.dz('search', { q: `artist:"${artist}" track:"${title}"`, limit: '3' });
+  let hit = arr(strict?.data).find(x => norm(x.artist?.name) === norm(artist));
+  if (!hit) {
+    const loose = await client.dz('search', { q: `${artist} ${title}`, limit: '5' });
+    hit = arr(loose?.data).find(x => norm(x.artist?.name) === norm(artist));
+  }
+  return {
+    preview: hit?.preview || '',
+    cover: hit?.album?.cover_medium || '',
+    deezer: hit?.link || '',
+    spotify: 'https://open.spotify.com/search/' + encodeURIComponent(`${artist} ${title}`),
+  };
+}
