@@ -34,4 +34,13 @@ export const keysMix = (a, b) => !!a && !!b && (a.n === b.n || (a.l === b.l && [
 export const tempoMix = (a, b) => !!a && !!b && [1, 2, .5].some(m => Math.abs(a * m / b - 1) <= 0.06);
 export const mixes = (a, b) => keysMix(a.cam, b.cam) && tempoMix(a.bpm, b.bpm);
 
+// how far apart two songs are for a transition: steps round the wheel (a
+// letter change counts one) plus tempo gap in 6% steps. 1 or less mixes cleanly
+const tempoGap = (a, b) => Math.min(...[1, 2, .5].map(m => Math.abs(a * m / b - 1)));
+export function distance(a, b) {
+  if (!a.cam || !b.cam || !a.bpm || !b.bpm) return Infinity;
+  const d = Math.abs(a.cam.n - b.cam.n) % 12;
+  return Math.min(d, 12 - d) + (a.cam.l !== b.cam.l) + tempoGap(a.bpm, b.bpm) / 0.06;
+}
+
 export const label = f => [f?.cam?.code, f?.bpm && f.bpm + ' BPM'].filter(Boolean).join(', ');

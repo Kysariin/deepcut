@@ -203,7 +203,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 <script type="module">
 import { parseSource, loadPlaylist, makeClient, gather, rank, pickTrack, lookupTrack, trackKey } from './engine.js';
 import { makeLyrics, playlistThemes, themeMatch } from './themes.js';
-import { features, mixes, label } from './mix.js';
+import { features, mixes, label, distance } from './mix.js';
 
 const $ = s => document.querySelector(s);
 const T = window.__TAURI__;
@@ -348,13 +348,18 @@ function featFor(artist, title) {
     const f = t?.isrc ? (await features(client, [t.isrc])).get(t.isrc) : null;
     return f || (t?.bpm > 0 ? { bpm: Math.round(t.bpm) } : null);
   })().catch(() => null));
-  return feats.get(k);
+  const p = feats.get(k);
+  p.then(f => { if (!f && feats.get(k) === p) setTimeout(() => feats.delete(k), 5000) }); // try again later
+  return p;
 }
 // "11B, 116 BPM. Mixes with Codeine, Glue, and You and 2 more."
 function mixLine(f) {
   if (!f) return '';
   const w = plFeat.filter(p => mixes(f, p)).map(p => p.title);
-  return ` ${label(f)}.` + (w.length ? ` Mixes with ${names(w.slice(0, 2), w.length > 2 ? w.length - 2 : 0)}.` : '');
+  if (w.length) return ` ${label(f)}. Mixes with ${names(w.slice(0, 2), w.length > 2 ? w.length - 2 : 0)}.`;
+  // nothing mixes cleanly: name the closest song on the playlist
+  const near = plFeat.map(p => [distance(f, p), p]).filter(x => x[0] < Infinity).sort((a, b) => a[0] - b[0])[0]?.[1];
+  return ` ${label(f)}.` + (near ? ` Nearest mix: <em>${esc(near.title)}</em> (${label(near)}).` : '');
 }
 
 /* ---------- lyrics ---------- */

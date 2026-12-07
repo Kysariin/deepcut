@@ -84,7 +84,18 @@ export function makeClient(get, { concurrency = 6 } = {}) {
     return cache.get(url);
   };
   const lfm = (method, params) => json(LFM + new URLSearchParams({ method, autocorrect: '1', ...params })).then(d => (d && !d.error) ? d : null);
-  const dz = (path, params = {}) => json(DZ + path + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')).then(d => (d && !d.error) ? d : null);
+  // deezer allows about 50 requests per 5 seconds and answers "quota" past that:
+  // wait and ask again instead of remembering the refusal
+  const dz = async (path, params = {}) => {
+    const url = DZ + path + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '');
+    for (let tries = 0; ; tries++) {
+      const d = await json(url);
+      if (d && !d.error) return d;
+      if (tries >= 4 || !(d?.error?.code === 4 || d === null)) return null;
+      cache.delete(url);
+      await new Promise(r => setTimeout(r, 1200 * (tries + 1)));
+    }
+  };
   return { lfm, dz, json, get };
 }
 
