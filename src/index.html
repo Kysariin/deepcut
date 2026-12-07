@@ -148,7 +148,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
   </header>
 
   <form class="pad" id="form">
-    <textarea id="src" rows="1" spellcheck="false" aria-label="playlist" placeholder="Paste a Spotify playlist or album link, or lines of artist – title"></textarea>
+    <textarea id="src" rows="1" spellcheck="false" aria-label="playlist" placeholder="Paste a Spotify or Deezer playlist link, or lines of artist – title"></textarea>
     <button class="go" id="dig" type="submit">dig</button>
   </form>
   <div class="progress" id="prog"><i></i></div>
@@ -190,7 +190,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt>Picks right now</dt><dd id="dTypical"></dd>
         <dt>Artists on the playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
         <dt>Last.fm key</dt><dd><button id="rekey">change</button></dd>
-        <dt>Sources</dt><dd>Track lists from Spotify, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib, key and tempo from ReccoBeats.</dd>
+        <dt>Sources</dt><dd>Track lists from Spotify and Deezer, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib, key and tempo from ReccoBeats.</dd>
       </dl>
     </div>
     <div class="empty" id="hello">
@@ -199,7 +199,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
     </div>
     <div class="empty" id="needkey" hidden>
       <i>one thing first: a last.fm api key</i>
-      <p>It's free and takes a minute: <a class="link" href="https://www.last.fm/api/account/create" data-ext>last.fm/api/account/create</a>. Paste the API key (not the secret) here. It's kept in deepcut's config file and only sent to Last.fm.</p>
+      <p>It's free and takes a minute: <a class="link" href="https://www.last.fm/api/account/create" data-ext>last.fm/api/account/create</a>. Paste the API key (not the secret) here. <span id="keywhere">It's kept in deepcut's config file and only sent to Last.fm.</span></p>
       <form class="keyform" id="keyform"><input id="key" placeholder="32 character api key" autocomplete="off" spellcheck="false" aria-label="last.fm api key"><button class="go" type="submit">save</button></form>
     </div>
   </main>
@@ -212,19 +212,10 @@ import { makeLyrics, playlistThemes, themeMatch, parseWords, wordHits } from './
 import { features, mixes, label, distance } from './mix.js';
 
 const $ = s => document.querySelector(s);
+import { get, api, mode } from './net.js';
 const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : null;
-// in the app rust fetches; in a plain browser (scripts/preview.mjs) a tiny local proxy does
-const get = invoke ? url => invoke('http_get', { url }) : async url => {
-  let r; try { r = await fetch('/get?url=' + encodeURIComponent(url)) } catch { throw new Error('The preview server is off. Run scripts/preview.mjs, or use deepcut.exe.') }
-  const t = await r.text();
-  if (!r.ok) throw new Error(t); return t;
-};
-const api = invoke ? {
-  status: () => invoke('status'), setKey: key => invoke('set_key', { key }), open: url => invoke('open_external', { url }),
-} : {
-  status: () => fetch('/status').then(r => r.json()), setKey: async () => { throw new Error('Set LASTFM_API_KEY for the preview server.') }, open: url => window.open(url, '_blank'),
-};
+if (mode === 'web') $('#keywhere').textContent = "It's kept in this browser and only sent to Last.fm.";
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'm' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
@@ -280,14 +271,14 @@ const srcBox = $('#src');
 const grow = () => { srcBox.style.height = '38px'; srcBox.style.height = Math.min(160, srcBox.scrollHeight) + 'px' };
 srcBox.addEventListener('input', grow);
 window.addEventListener('resize', grow);
-srcBox.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && parseSource(srcBox.value)?.kind === 'spotify') { e.preventDefault(); $('#form').requestSubmit() } if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); $('#form').requestSubmit() } });
+srcBox.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && /spotify|deezer/.test(parseSource(srcBox.value)?.kind)) { e.preventDefault(); $('#form').requestSubmit() } if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); $('#form').requestSubmit() } });
 
 let digging = false;
 $('#form').onsubmit = async e => {
   e.preventDefault(); if (digging) return;
   if (!hasKey) { showKey(true); return }
   const src = parseSource(srcBox.value);
-  if (!src) { status('Paste a Spotify link, or lines of artist – title.', true); return }
+  if (!src) { status('Paste a Spotify or Deezer link, or lines of artist – title.', true); return }
   digging = true; $('#dig').disabled = true; prog(0.02); status('Reading the playlist.');
   try {
     const pl = await loadPlaylist(src, get);
@@ -332,10 +323,10 @@ srcBox.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#loaded'
 /* ---------- key and tempo ---------- */
 // the playlist's songs by spotify id; picks go deezer -> isrc -> reccobeats
 async function loadKeys(pl) {
-  const ids = pl.tracks.map(t => (t.uri || '').split(':')[2]).filter(Boolean);
-  const got = await features(client, ids);
+  const idOf = t => t.isrc || (t.uri || '').split(':')[2];
+  const got = await features(client, pl.tracks.map(idOf).filter(Boolean));
   if (model?.playlist !== pl) return;
-  plFeat = pl.tracks.map(t => ({ title: t.title, ...got.get((t.uri || '').split(':')[2]) })).filter(f => f.cam || f.bpm);
+  plFeat = pl.tracks.map(t => ({ title: t.title, ...got.get(idOf(t)) })).filter(f => f.cam || f.bpm);
   paintKeys();
   for (const el of document.querySelectorAll('#rows .row')) el.refresh?.();
 }

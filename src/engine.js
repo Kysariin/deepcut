@@ -38,6 +38,8 @@ export function parseSource(input) {
   const s = (input || '').trim();
   const m = s.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?(?:embed\/)?|spotify:)(playlist|album)[\/:]([A-Za-z0-9]{10,})/);
   if (m) return { kind: 'spotify', type: m[1], id: m[2] };
+  const d = s.match(/deezer\.com\/(?:[a-z]{2}\/)?(playlist|album)\/(\d+)/);
+  if (d) return { kind: 'deezer', type: d[1], id: d[2] };
   const tracks = s.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
     const p = l.split(/\s+[-–—]\s+/);
     return p.length >= 2 ? { artists: [p[0].trim()], title: p.slice(1).join(' - ').trim() } : null;
@@ -48,6 +50,17 @@ export function parseSource(input) {
 
 export async function loadPlaylist(src, get) {
   if (src.kind === 'text') return { name: 'pasted list', owner: '', cover: '', tracks: src.tracks, id: 'text:' + hash(src.tracks.map(t => t.artists[0] + t.title).join('|')) };
+  if (src.kind === 'deezer') {
+    const d = JSON.parse(await get(`https://api.deezer.com/${src.type}/${src.id}`));
+    if (d.error || !d.tracks?.data?.length) throw new Error('that deezer playlist looks empty (or private)');
+    let tracks = d.tracks.data, next = d.tracks.next;
+    while (next && tracks.length < 400) { const p = JSON.parse(await get(next)); tracks = tracks.concat(p.data || []); next = p.next }
+    return {
+      id: `deezer-${src.type}:${src.id}`, name: d.title || 'untitled', owner: d.creator?.name || d.artist?.name || '',
+      cover: d.picture_medium || d.cover_medium || '',
+      tracks: tracks.map(t => ({ title: t.title, artists: [t.artist?.name].filter(Boolean), isrc: t.isrc || '' })),
+    };
+  }
   // the embed page carries the whole track list as json, no login needed
   const html = await get(`https://open.spotify.com/embed/${src.type}/${src.id}`);
   const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
