@@ -102,6 +102,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .out a{color:var(--dim)}
 .out a:hover{color:var(--iris)}
 .more{display:block;margin:18px auto 0}
+.words{white-space:pre-line;font-size:14px;line-height:1.65;color:var(--body);max-height:300px;overflow-y:auto;margin:8px 0 2px;padding:10px 14px;border-left:1px solid var(--rule);user-select:text}
+.words .src{display:block;margin-top:10px;color:var(--muted)}
+.words .src a{color:var(--iris)}
+.words .src a:hover{color:var(--ink)}
 
 /* kept view */
 .keptbar{display:flex;gap:18px;padding:12px 6px;font-size:14px}
@@ -175,10 +179,12 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt>Words that recur</dt><dd id="dWords"></dd>
         <dt>Lyrics found</dt><dd id="dCov"></dd>
         <dt>How much lyrics count</dt><dd><label class="range">a little <input type="range" id="lyrW" min="5" max="100" value="40" aria-label="how much lyrics count"> a lot</label></dd>
+        <dt>Keys</dt><dd id="dKeys">–</dd>
+        <dt>Tempo</dt><dd id="dTempo">–</dd>
         <dt>Picks right now</dt><dd id="dTypical"></dd>
         <dt>Artists on the playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
         <dt>Last.fm key</dt><dd><button id="rekey">change</button></dd>
-        <dt>Sources</dt><dd>Track lists from Spotify, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib.</dd>
+        <dt>Sources</dt><dd>Track lists from Spotify, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib, key and tempo from ReccoBeats.</dd>
       </dl>
     </div>
     <div class="empty" id="hello">
@@ -197,6 +203,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 <script type="module">
 import { parseSource, loadPlaylist, makeClient, gather, rank, pickTrack, lookupTrack, trackKey } from './engine.js';
 import { makeLyrics, playlistThemes, themeMatch } from './themes.js';
+import { features, mixes, label } from './mix.js';
 
 const $ = s => document.querySelector(s);
 const T = window.__TAURI__;
@@ -241,6 +248,7 @@ $('#rekey').onclick = () => showKey(true);
 let client = makeClient(get);
 const lyrics = makeLyrics(get);
 let lyrProfile = null;
+let plFeat = []; // the playlist's own songs with key and tempo
 let model = null, rows = [], shown = 0;
 let keep = new Map(), nope = new Set(); // keep: artist key -> {artist,title}
 const PAGE = 25;
@@ -283,6 +291,7 @@ $('#form').onsubmit = async e => {
       status(phase === 2 ? `Checking ${label}.` : `Looking around ${label}.`);
     });
     restore(); showView('picks'); rerank(true);
+    loadKeys(pl).catch(() => { });
     prog(null); status('');
     if ($('#lyrOn').checked) await loadLyrics();
   } catch (err) { oops(err) }
@@ -294,7 +303,7 @@ function showPlaylist(pl) {
   $('#cover').hidden = !pl.cover; if (pl.cover) $('#cover').src = pl.cover;
   $('#plname').textContent = pl.name;
   $('#plcount').textContent = `${pl.tracks.length} tracks`;
-  model = null; lyrProfile = null; updateLyrics(); paintSummary();
+  model = null; lyrProfile = null; plFeat = []; paintKeys(); updateLyrics(); paintSummary();
   $('#rows').innerHTML = ''; $('#more').hidden = true; $('#resort').hidden = true;
 }
 
@@ -311,6 +320,42 @@ function showField(on) {
 }
 $('#newpl').onclick = () => showField(true);
 srcBox.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#loaded').hidden) showField(false) });
+
+/* ---------- key and tempo ---------- */
+// the playlist's songs by spotify id; picks go deezer -> isrc -> reccobeats
+async function loadKeys(pl) {
+  const ids = pl.tracks.map(t => (t.uri || '').split(':')[2]).filter(Boolean);
+  const got = await features(client, ids);
+  if (model?.playlist !== pl) return;
+  plFeat = pl.tracks.map(t => ({ title: t.title, ...got.get((t.uri || '').split(':')[2]) })).filter(f => f.cam || f.bpm);
+  paintKeys();
+  for (const el of document.querySelectorAll('#rows .row')) el.refresh?.();
+}
+function paintKeys() {
+  const n = new Map(); for (const f of plFeat) if (f.cam) n.set(f.cam.code, (n.get(f.cam.code) || 0) + 1);
+  const top = [...n].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, c]) => `${k} (${c})`);
+  $('#dKeys').textContent = top.length ? `${top.join(', ')}. Found for ${plFeat.length} of ${model?.playlist.tracks.length ?? '?'} songs.` : '–';
+  const b = plFeat.map(f => f.bpm).filter(Boolean).sort((x, y) => x - y);
+  $('#dTempo').textContent = b.length ? `Mostly ${b[b.length >> 2]}–${b[(b.length * 3) >> 2]} BPM, middle ${b[b.length >> 1]}.` : '–';
+}
+const feats = new Map(); // "artist\0title" -> promise of {cam, bpm, spotify}
+function featFor(artist, title) {
+  const k = artist + '\0' + title;
+  if (!feats.has(k)) feats.set(k, (async () => {
+    const info = await lookup(artist, title);
+    if (!info?.deezerId) return null;
+    const t = await client.dz('track/' + info.deezerId);
+    const f = t?.isrc ? (await features(client, [t.isrc])).get(t.isrc) : null;
+    return f || (t?.bpm > 0 ? { bpm: Math.round(t.bpm) } : null);
+  })().catch(() => null));
+  return feats.get(k);
+}
+// "11B, 116 BPM. Mixes with Codeine, Glue, and You and 2 more."
+function mixLine(f) {
+  if (!f) return '';
+  const w = plFeat.filter(p => mixes(f, p)).map(p => p.title);
+  return ` ${label(f)}.` + (w.length ? ` Mixes with ${names(w.slice(0, 2), w.length > 2 ? w.length - 2 : 0)}.` : '');
+}
 
 /* ---------- lyrics ---------- */
 // lyrics come after the list is up: lrclib is slow on purpose (see themes.js)
@@ -403,6 +448,7 @@ function sentence(r) {
   let s = `${fmt(r.listeners)} listeners. ` + (w.top?.length ? `Close to ${names(w.top, w.more)}.` : 'Close to the playlist.');
   const L = lyricsOn() && c.lyr && c.lyr.title === c.pick?.title ? c.lyr.match : null;
   if (L?.shared.length) s += ` Lyrics share ${L.shared.map(esc).join(', ')}.`;
+  if (c.feat && c.feat.title === c.pick?.title) s += mixLine(c.feat);
   return s;
 }
 
@@ -418,6 +464,7 @@ function row(r) {
         <button class="act keep">${keep.has(c.key) ? 'kept' : 'keep'}</button>
         <button class="act nope">not this</button>
         <button class="act other" title="another song by this artist">another song</button>
+        <button class="act lyr" aria-expanded="false">lyrics</button>
         <span class="out">
           <a class="sp" href="#" hidden>spotify</a>
           <a class="dz" href="#" hidden>deezer</a>
@@ -428,6 +475,7 @@ function row(r) {
   el.querySelector('.keep').onclick = () => toggleKeep(c);
   el.querySelector('.nope').onclick = () => { nope.add(c.key); keep.delete(c.key); el.style.opacity = .2; setTimeout(() => rerankWithThemes(), 180) };
   el.querySelector('.other').onclick = () => anotherSong(c, el);
+  el.querySelector('.lyr').onclick = () => c.pick && toggleWords(el, c.name, c.pick.title);
   fill(r, el);
   return el;
 }
@@ -440,8 +488,11 @@ async function fill(r, el) {
   const t = el.querySelector('.t');
   if (!pick) { t.textContent = 'no song found'; return }
   c.pick = c.pick || pick; t.classList.remove('pending'); t.textContent = pick.title;
-  themeFor(c).then(() => { if (el.isConnected) el.querySelector('.why').innerHTML = sentence(r) });
+  el.refresh = () => { if (el.isConnected) el.querySelector('.why').innerHTML = sentence(r) };
+  themeFor(c).then(el.refresh);
   wireLinks(el, await lookup(c.name, pick.title));
+  const f = await featFor(c.name, pick.title);
+  if (f) { c.feat = { title: pick.title, ...f }; el.refresh(); if (f.spotify && el.isConnected) el.querySelector('.sp').href = f.spotify }
 }
 
 async function anotherSong(c, el) {
@@ -454,6 +505,22 @@ async function anotherSong(c, el) {
   c.seen.add(next); c.pick = { title: next };
   if (keep.has(c.key)) { keep.set(c.key, { artist: c.name, title: next }); save() }
   el.replaceWith(row(rows.find(r => r.c === c) || { c, why: { top: [], shared: [] }, listeners: c.listeners || 0 }));
+}
+
+// the song's lyrics under its row: lrclib's text (already cached if it was read
+// for ranking), and a genius search for when lrclib has none or gets it wrong
+async function toggleWords(el, artist, title) {
+  const btn = el.querySelector('.lyr'), old = el.querySelector('.words');
+  if (old) { old.remove(); btn.setAttribute('aria-expanded', 'false'); return }
+  btn.setAttribute('aria-expanded', 'true');
+  const box = document.createElement('div'); box.className = 'words'; box.textContent = 'Reading lyrics.';
+  el.querySelector('.info').appendChild(box);
+  const l = await lyrics(artist, title);
+  if (!box.isConnected) return;
+  box.textContent = l?.text ? l.text.trim() : l?.instrumental ? 'Instrumental, according to lrclib.' : l ? 'lrclib has no lyrics for this song.' : "lrclib didn't answer. Try again in a minute.";
+  const src = document.createElement('span'); src.className = 'src';
+  src.innerHTML = `${l?.text ? 'From lrclib. ' : ''}<a href="https://genius.com/search?q=${encodeURIComponent(artist + ' ' + title.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''))}">Search Genius for this song</a>.`;
+  box.appendChild(src);
 }
 
 function toggleKeep(c) {
@@ -486,11 +553,14 @@ function renderKept() {
       <div class="art"><img alt="" hidden><button class="play" aria-label="play preview" hidden>${PLAY}</button></div>
       <div class="info">
         <h3>${esc(k.title || '?')} <span class="by">by ${esc(k.artist)}</span></h3>
-        <div class="acts"><button class="act rm">remove</button><span class="out"><a class="sp" href="#" hidden>spotify</a><a class="dz" href="#" hidden>deezer</a></span></div>
+        <div class="why"></div>
+        <div class="acts"><button class="act rm">remove</button><button class="act lyr" aria-expanded="false">lyrics</button><span class="out"><a class="sp" href="#" hidden>spotify</a><a class="dz" href="#" hidden>deezer</a></span></div>
       </div>`;
     el.querySelector('.rm').onclick = () => { keep.delete(key); save(); renderKept(); keptTab() };
+    el.querySelector('.lyr').onclick = () => toggleWords(el, k.artist, k.title);
     box.appendChild(el);
     lookup(k.artist, k.title).then(info => wireLinks(el, info));
+    featFor(k.artist, k.title).then(f => { if (f) { el.querySelector('.why').innerHTML = mixLine(f).trim(); if (f.spotify) el.querySelector('.sp').href = f.spotify } });
   }
 }
 const copy = async (btn, text) => {

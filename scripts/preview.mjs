@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 
 const key = process.env.LASTFM_API_KEY || '';
-const HOSTS = ['ws.audioscrobbler.com', 'api.deezer.com', 'open.spotify.com', 'lrclib.net'];
+const HOSTS = ['ws.audioscrobbler.com', 'api.deezer.com', 'open.spotify.com', 'lrclib.net', 'api.reccobeats.com'];
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const root = new URL('../src/', import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
 

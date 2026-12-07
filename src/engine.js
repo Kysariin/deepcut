@@ -85,7 +85,7 @@ export function makeClient(get, { concurrency = 6 } = {}) {
   };
   const lfm = (method, params) => json(LFM + new URLSearchParams({ method, autocorrect: '1', ...params })).then(d => (d && !d.error) ? d : null);
   const dz = (path, params = {}) => json(DZ + path + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')).then(d => (d && !d.error) ? d : null);
-  return { lfm, dz, get };
+  return { lfm, dz, json, get };
 }
 
 const arr = x => x == null ? [] : Array.isArray(x) ? x : [x];
@@ -280,6 +280,7 @@ export async function lookupTrack(client, artist, title) {
     preview: hit?.preview || '',
     cover: hit?.album?.cover_medium || '',
     deezer: hit?.link || '',
+    deezerId: hit?.id || null,
     spotify: 'https://open.spotify.com/search/' + encodeURIComponent(`${artist} ${title}`),
   };
 }

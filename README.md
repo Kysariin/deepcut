@@ -2,7 +2,13 @@
 
 a small windows app that finds more songs for a playlist you're making. paste a spotify playlist or album link (or lines of `artist – title`) and press **dig**.
 
-briefly: it reads the track list, asks last.fm and deezer which artists sound close, and ranks them by how many of your artists point to them, how well their tags match, and how obscure you want to go. lyrics from lrclib.net can nudge the order. i'll explain this properly later.
+## how it picks
+
+uses last.fm, deezer and lrclib (lyrics). i'll explain the ranking here later.
+
+## key + bpm
+
+camelot key and bpm from reccobeats, so you can see what mixes into what. more on this later.
 
 ## setup
 
@@ -13,3 +19,9 @@ npm install
 npm run dev
 npm run build        # src-tauri\target\release\deepcut.exe
 ```
+
+## todo
+
+- explain the ranking properly
+- screenshots
+- web version?

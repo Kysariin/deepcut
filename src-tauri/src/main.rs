@@ -69,7 +69,7 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .expect("http client")
 });
 
-const HOSTS: [&str; 4] = ["ws.audioscrobbler.com", "api.deezer.com", "open.spotify.com", "lrclib.net"];
+const HOSTS: [&str; 5] = ["ws.audioscrobbler.com", "api.deezer.com", "open.spotify.com", "lrclib.net", "api.reccobeats.com"];
 
 /// GET a url on one of the few hosts deepcut talks to. last.fm calls get the
 /// api key added here, so it never lives in the page.
