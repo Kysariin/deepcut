@@ -10,86 +10,73 @@
 @font-face{font-family:"IBM Plex Sans";font-weight:300;src:url(fonts/ibm-plex-sans-latin-300-normal.woff2) format("woff2")}
 @font-face{font-family:"IBM Plex Sans";font-weight:400;src:url(fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2")}
 @font-face{font-family:"IBM Plex Mono";font-weight:400;src:url(fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2")}
-@font-face{font-family:"IBM Plex Mono";font-weight:500;src:url(fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2")}
-:root{color-scheme:dark;--bg:#100f16;--panel:#17161f;--rule:#292734;--soft:#1e1c26;--ink:#e6e4ee;--body:#c5c1d2;--muted:#8e8aa0;--dim:#858297;--dimmer:#858297;--faint:#413e50;--iris:#b3a6d8;--deep:#6f5f9c;--moss:#a8bf9a;--serif:"Cormorant Garamond",Georgia,serif;--mono:"IBM Plex Mono",Consolas,monospace}
+/* serif names things (wordmark, playlist, songs and artists); sans says everything else;
+   mono only inside the link field, where you paste */
+:root{color-scheme:dark;--bg:#100f16;--panel:#17161f;--rule:#292734;--soft:#1e1c26;--ink:#e6e4ee;--body:#c5c1d2;--muted:#8e8aa0;--dim:#858297;--iris:#b3a6d8;--deep:#6f5f9c;--moss:#a8bf9a;--serif:"Cormorant Garamond",Georgia,serif;--mono:"IBM Plex Mono",Consolas,monospace}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--body);font:300 15px/1.7 "IBM Plex Sans","Segoe UI",sans-serif;overflow:hidden;user-select:none}
+body{margin:0;background:var(--bg);color:var(--body);font:300 15px/1.6 "IBM Plex Sans","Segoe UI",sans-serif;overflow:hidden;user-select:none}
 ::selection{background:rgba(179,166,216,.24)}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
+a{color:inherit;text-decoration:none}
 :focus-visible{outline:1px solid var(--deep);outline-offset:2px}
 ::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:var(--rule)}::-webkit-scrollbar-track{background:transparent}
 .app{height:100%;display:flex;flex-direction:column}
-/* serif names things (wordmark, playlist, songs and artists); sans says everything else;
-   mono only inside the link field, where you paste */
-.note{font-size:14px;line-height:1.5;color:var(--muted)}
 
 /* title bar */
-.bar{display:flex;align-items:center;gap:10px;padding:12px 10px 10px 20px;border-bottom:1px solid var(--soft);flex:none}
+.bar{display:flex;align-items:center;gap:10px;padding:12px 10px 10px 20px;flex:none}
 .bar h1{margin:0;font:italic 300 32px/1 var(--serif);color:var(--ink);letter-spacing:-.01em}
 .grow{flex:1;align-self:stretch}
-.bar .quiet{align-self:center}
+#newpl{font-size:14px;color:var(--iris);padding:0 10px}
+#newpl:hover{color:var(--ink)}
 .ib{width:32px;height:32px;display:grid;place-items:center;color:var(--dim);flex:none}
 .ib svg{width:16px;height:16px}
 .ib:hover{background:var(--panel);color:var(--ink)}
 
 /* the link box */
-.pad{margin:18px 20px 0;display:flex;align-items:flex-end;gap:18px;flex:none}
+.pad{margin:6px 20px 0;display:flex;align-items:flex-end;gap:18px;flex:none}
 .pad textarea{flex:1;border:0;border-bottom:1px solid var(--rule);transition:border-color .2s;outline:0;background:transparent;resize:none;height:38px;max-height:160px;padding:7px 0;font:400 13px/24px var(--mono);color:var(--ink);caret-color:var(--iris);user-select:text}
 .pad textarea:focus{border-bottom-color:var(--deep)}
 .pad textarea::placeholder{color:var(--dim)}
-.go{font:400 14px "IBM Plex Sans",sans-serif;color:var(--iris);padding:0;min-height:34px;flex:none}
+.go{font-size:14px;font-weight:400;color:var(--iris);padding:0;min-height:34px;flex:none}
 .go:hover{color:var(--ink)}
 .go:disabled{color:var(--dim);cursor:default}
-.quiet{font-size:14px;color:var(--muted);padding:0 6px;min-height:28px}
-.quiet:hover{color:var(--ink)}
-
-.progress{height:2px;margin:10px 20px 0;background:var(--soft);overflow:hidden;flex:none;opacity:0;transition:opacity .3s}
-.progress.on{opacity:1}
+.progress{height:2px;margin:10px 20px 0;background:var(--soft);overflow:hidden;flex:none;visibility:hidden}
+.progress.on{visibility:visible}
 .progress i{display:block;height:100%;width:0;background:var(--iris);transition:width .25s}
-.statusline{display:flex;align-items:baseline;gap:10px;margin:4px 20px 0;min-height:22px;flex:none}
-#status{flex:1}
-#resort{color:var(--iris);min-height:22px}
-#resort:hover{color:var(--ink)}
+#status{margin:6px 20px 0;min-height:21px;font-size:14px;color:var(--muted);flex:none}
+#status.bad{color:var(--ink)}
 
-/* one column: the playlist line, the controls line, then the list */
-.body{flex:1;min-height:0;overflow-y:auto;margin-top:8px;border-top:1px solid var(--soft)}
-.top{padding:14px 20px 12px 22px;border-bottom:1px solid var(--soft);display:flex;flex-direction:column;gap:4px}
-.plhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
-.plname{margin:0;font:300 27px/1.15 var(--serif);color:var(--ink);overflow-wrap:anywhere}
-.plmeta{font-size:14px;color:var(--muted)}
+/* the list is the page */
+.list{flex:1;overflow-y:auto;padding:4px 20px 30px;border-top:1px solid var(--soft)}
+.head{display:flex;align-items:center;gap:6px 14px;padding:18px 0 12px}
+.head img{width:44px;height:44px;object-fit:cover;border:1px solid var(--rule);flex:none}
+.plt{flex:1;display:flex;flex-direction:column;gap:2px}
+.pltop{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
+.head h2{margin:0;font:300 27px/1.1 var(--serif);color:var(--ink);overflow-wrap:anywhere}
+.head .n{font-size:14px;color:var(--muted);white-space:nowrap}
 .sum{margin:0;font-size:14px;line-height:1.5;color:var(--body)}
-.controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;margin-top:8px;font-size:14px;line-height:1.5;color:var(--muted)}
-.deep{display:flex;align-items:center;gap:10px;flex:1 1 380px}
-.deep input{flex:1;min-width:90px}
-.controls .quiet{padding:0;min-height:0;color:var(--iris)}
-.controls .quiet:hover{color:var(--ink)}
+.tab{font-size:14px;color:var(--muted);padding:4px 0;white-space:nowrap}
+.tab:hover{color:var(--ink)}
+.tab[aria-pressed=true]{color:var(--iris)}
 
-input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;margin:0}
+.controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px 24px;padding:0 0 14px;border-bottom:1px solid var(--soft);font-size:14px;color:var(--muted)}
+.depth{display:flex;align-items:center;gap:12px;flex:1 1 320px;max-width:460px}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:20px;background:transparent;margin:0}
 input[type=range]::-webkit-slider-runnable-track{height:2px;background:linear-gradient(90deg,var(--deep) var(--v,50%),var(--rule) var(--v,50%))}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:999px;background:var(--iris);margin-top:-6px;border:3px solid var(--bg)}
-.check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);cursor:pointer}
+.check{display:flex;align-items:center;gap:8px;cursor:pointer}
 .check input{-webkit-appearance:none;appearance:none;margin:0;width:12px;height:12px;border:1px solid var(--muted);background:transparent;flex:none;cursor:pointer}
 .check input:checked{background:var(--iris);border-color:var(--iris)}
+.check input:disabled{border-color:var(--dim);background:transparent;cursor:default}
+.check.off{color:var(--dim);cursor:default}
+#resort{color:var(--iris)}
+#resort:hover{color:var(--ink)}
 
-.keptbox{display:flex;flex-direction:column;gap:6px;padding-top:8px}
-.keptlist{display:flex;flex-direction:column;gap:2px}
-.kept{display:flex;align-items:baseline;gap:6px;font-size:14px;line-height:1.45;color:var(--body)}
-.kept span{flex:1}
-.kept span b{font-weight:400;color:var(--ink)}
-.kept button{font-size:14px;color:var(--dim)}
-.kept button:hover{color:var(--ink)}
-.exports{display:flex;flex-wrap:wrap;gap:4px 14px}
-.exports .quiet{padding:0;min-height:0;color:var(--iris)}
-.exports .quiet:hover{color:var(--ink)}
-.none{font-size:14px;color:var(--muted)}
-.lyr em{font-style:normal;color:var(--moss)}
-.lyr i{font-style:normal;color:var(--body)}
-
-/* result rows */
-.row{display:flex;gap:14px;align-items:flex-start;padding:14px 4px 13px 4px;border-top:1px solid var(--soft);transition:background .15s,opacity .3s}
+/* rows */
+.row{display:flex;gap:14px;align-items:flex-start;padding:14px 6px 12px;border-top:1px solid var(--soft);transition:background .15s,opacity .3s}
 .row:first-child{border-top:0}
 .row:hover{background:var(--panel)}
 .art{position:relative;width:58px;height:58px;flex:none;background:var(--panel);border:1px solid var(--rule);overflow:hidden}
@@ -98,42 +85,46 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .play svg{width:20px;height:20px}
 .art:hover .play,.play.on{opacity:1}
 .play.on{background:rgba(16,15,22,.55);color:var(--iris)}
-.info{flex:1;display:flex;flex-direction:column;gap:4px}
+.info{flex:1;display:flex;flex-direction:column;gap:3px}
 .info h3{margin:0;font:300 23px/1.15 var(--serif);color:var(--ink);overflow-wrap:anywhere}
 .info h3 .by{color:var(--muted);font-style:italic}
 .info h3 .pending{color:var(--dim);font-style:italic}
-.why{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
-.why em,.why b{font-style:normal;font-weight:400;color:var(--body)}
-.acts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:4px;align-items:center}
-.act{text-decoration:none;font-size:14px;color:var(--muted);padding:2px 0}
+.why{font-size:14px;color:var(--muted);line-height:1.5}
+.why em{font-style:normal;color:var(--body)}
+.acts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:3px;align-items:center;font-size:14px}
+.act{color:var(--muted);padding:2px 0}
 .act:hover{color:var(--iris)}
-.out{margin-left:auto;display:flex;gap:12px}
-.out a{font-size:14px;color:var(--dim);text-decoration:none}
-.out a:hover{color:var(--iris)}
 .act.keep{color:var(--iris)}
 .act.keep:hover{color:var(--ink)}
 .row.isKept .act.keep{color:var(--ink)}
 .row.isKept .art{border-color:var(--iris)}
+.out{margin-left:auto;display:flex;gap:12px}
+.out a{color:var(--dim)}
+.out a:hover{color:var(--iris)}
 .more{display:block;margin:18px auto 0}
 
-.empty{margin:auto;max-width:440px;padding:60px 20px;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
+/* kept view */
+.keptbar{display:flex;gap:18px;padding:12px 6px;font-size:14px}
+.keptbar button{color:var(--iris)}
+.keptbar button:hover{color:var(--ink)}
+.keptbar .x{color:var(--muted);margin-left:auto}
+
+/* details: what the ranking sees, plus the less used settings */
+.details{display:grid;grid-template-columns:minmax(150px,200px) 1fr;gap:14px 24px;margin:8px 0 0;padding:16px 6px;font-size:14px;line-height:1.55}
+.details dt{color:var(--muted)}
+.details dd{margin:0;color:var(--body)}
+.details dd.moss{color:var(--moss)}
+.details .range{display:flex;align-items:center;gap:12px;max-width:420px;color:var(--muted)}
+.details button{color:var(--iris)}
+.details button:hover{color:var(--ink)}
+
+.empty{margin:auto;max-width:440px;padding:70px 20px;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
 .empty i{font-style:normal;font-size:17px;line-height:1.5;color:var(--body)}
 .empty p{margin:0;font-size:14px;color:var(--muted)}
 .keyform{display:flex;gap:8px;width:100%;max-width:380px;margin-top:6px}
-.keyform input{flex:1;min-height:34px;border:0;border-bottom:1px solid var(--deep);background:transparent;outline:0;font:400 14px "IBM Plex Sans",sans-serif;color:var(--ink);user-select:text;text-align:center}
-.link{color:var(--iris);font:inherit;text-decoration:none}
+.keyform input{flex:1;min-height:34px;border:0;border-bottom:1px solid var(--deep);background:transparent;outline:0;font-size:14px;color:var(--ink);user-select:text;text-align:center}
+.link{color:var(--iris)}
 .link:hover{color:var(--ink)}
-
-footer{display:flex;align-items:center;gap:12px;padding:8px 16px 10px 20px;border-top:1px solid var(--soft);flex:none}
-footer .note{flex:1}
-#toast{font-size:14px;color:var(--iris)}
-#toast.bad{color:var(--ink)}
-
-.list{padding:6px 20px 30px 22px}
-
-@media (max-width:860px){
-  .deep{flex-basis:100%}
-}
 </style>
 </head>
 <body>
@@ -141,7 +132,7 @@ footer .note{flex:1}
   <header class="bar" data-tauri-drag-region>
     <h1 data-tauri-drag-region>deepcut</h1>
     <span class="grow" data-tauri-drag-region></span>
-    <button class="quiet" id="newpl" hidden>new playlist</button>
+    <button id="newpl" hidden>new playlist</button>
     <button class="ib" id="wmin" title="minimise" aria-label="minimise"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3.5 8h9"/></svg></button>
     <button class="ib" id="wmax" title="maximise" aria-label="maximise"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="3.5" y="3.5" width="9" height="9" rx="2"/></svg></button>
     <button class="ib" id="wclose" title="close" aria-label="close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
@@ -152,47 +143,54 @@ footer .note{flex:1}
     <button class="go" id="dig" type="submit">dig</button>
   </form>
   <div class="progress" id="prog"><i></i></div>
-  <div class="statusline"><span class="note" id="status"></span><span id="toast" role="status" hidden></span><button class="quiet" id="resort" hidden>re-sort by lyrics</button></div>
+  <div id="status" role="status"></div>
 
-  <div class="body" id="list">
-    <section class="top" id="rail" hidden>
-      <div class="plhead"><h2 class="plname" id="plname"></h2><span class="plmeta" id="plmeta"></span></div>
-      <p class="sum" id="profile"></p>
-      <div class="controls">
-        <div class="deep"><span>how deep<span id="typical"></span></span><span>known</span><input type="range" id="niche" min="0" max="100" value="50" aria-label="how deep"><span>obscure</span></div>
-        <label class="check"><input type="checkbox" id="newonly" checked> only artists not on the playlist</label>
-        <label class="check" id="lyrtoggle" hidden><input type="checkbox" id="lyron" checked> sort by lyrics</label>
-        <input type="range" id="lyr" min="0" max="100" value="40" hidden aria-hidden="true">
-        <button class="quiet" id="keptlabel" aria-expanded="false">kept (0)</button>
-      </div>
-      <div class="keptbox" id="keptbox" hidden>
-        <div class="keptlist" id="kept"></div>
-        <div class="exports" id="exports" hidden>
-          <button class="quiet" id="copylist">copy list</button>
-          <button class="quiet" id="copylinks">copy spotify links</button>
-          <button class="quiet" id="clearkept">clear</button>
+  <main class="list" id="list">
+    <div id="loaded" hidden>
+      <div class="head">
+        <img id="cover" alt="" hidden>
+        <div class="plt">
+          <div class="pltop"><h2 id="plname"></h2><span class="n" id="plcount"></span></div>
+          <p class="sum" id="plsum"></p>
         </div>
+        <button class="tab" id="keptTab" aria-pressed="false" hidden></button>
+        <button class="tab" id="detailsTab" aria-pressed="false">details</button>
       </div>
-    </section>
-    <main class="list">
-      <div class="empty" id="hello">
-        <i>paste a playlist you're making and dig for more like it</i>
-        <p>It reads the track list, asks Last.fm and Deezer who sounds close to the artists on it, and ranks what comes back by how many of your artists point to it, how well its tags match, how obscure you want to go, and how close its lyrics are to the playlist's.</p>
+      <div id="picksView">
+        <div class="controls">
+          <label class="depth">known <input type="range" id="niche" min="0" max="100" value="50" aria-label="how well known"> obscure</label>
+          <label class="check" id="lyrCheck"><input type="checkbox" id="lyrOn" checked> lyrics</label>
+          <button id="resort" hidden>re-sort by lyrics</button>
+        </div>
+        <div id="rows"></div>
+        <button class="go more" id="more" hidden>more</button>
       </div>
-      <div class="empty" id="needkey" hidden>
-        <i>one thing first: a last.fm api key</i>
-        <p>It's free and takes a minute: <a class="link" href="https://www.last.fm/api/account/create" data-ext>last.fm/api/account/create</a>. Paste the API key (not the secret) here. It's kept in deepcut's config file and only sent to Last.fm.</p>
-        <form class="keyform" id="keyform"><input id="key" placeholder="32 character api key" autocomplete="off" spellcheck="false" aria-label="last.fm api key"><button class="go" type="submit">save</button></form>
+      <div id="keptView" hidden>
+        <div class="keptbar"><button id="copylist">copy list</button><button id="copylinks">copy spotify links</button><button class="x" id="clearkept">clear</button></div>
+        <div id="keptRows"></div>
       </div>
-      <div id="rows"></div>
-      <button class="go more" id="more" hidden>more</button>
-    </main>
-  </div>
-
-  <footer>
-    <span class="note" id="foot">Track lists from Spotify, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib.</span>
-    <button class="quiet" id="changekey">last.fm key</button>
-  </footer>
+      <dl class="details" id="detailsView" hidden>
+        <dt>Sounds like</dt><dd id="dTags"></dd>
+        <dt>Lyrics are about</dt><dd class="moss" id="dThemes"></dd>
+        <dt>Words that recur</dt><dd id="dWords"></dd>
+        <dt>Lyrics found</dt><dd id="dCov"></dd>
+        <dt>How much lyrics count</dt><dd><label class="range">a little <input type="range" id="lyrW" min="5" max="100" value="40" aria-label="how much lyrics count"> a lot</label></dd>
+        <dt>Picks right now</dt><dd id="dTypical"></dd>
+        <dt>Artists on the playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
+        <dt>Last.fm key</dt><dd><button id="rekey">change</button></dd>
+        <dt>Sources</dt><dd>Track lists from Spotify, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib.</dd>
+      </dl>
+    </div>
+    <div class="empty" id="hello">
+      <i>paste a playlist you're making and dig for more like it</i>
+      <p>It reads the track list, asks Last.fm and Deezer who sounds close to the artists on it, and ranks what comes back by how many of your artists point to it, how well its tags match, how obscure you want to go, and how close its lyrics are to the playlist's.</p>
+    </div>
+    <div class="empty" id="needkey" hidden>
+      <i>one thing first: a last.fm api key</i>
+      <p>It's free and takes a minute: <a class="link" href="https://www.last.fm/api/account/create" data-ext>last.fm/api/account/create</a>. Paste the API key (not the secret) here. It's kept in deepcut's config file and only sent to Last.fm.</p>
+      <form class="keyform" id="keyform"><input id="key" placeholder="32 character api key" autocomplete="off" spellcheck="false" aria-label="last.fm api key"><button class="go" type="submit">save</button></form>
+    </div>
+  </main>
 </div>
 <audio id="audio" preload="none"></audio>
 
@@ -205,20 +203,21 @@ const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : null;
 // in the app rust fetches; in a plain browser (scripts/preview.mjs) a tiny local proxy does
 const get = invoke ? url => invoke('http_get', { url }) : async url => {
-  let r; try { r = await fetch('/get?url=' + encodeURIComponent(url)) } catch { throw new Error('preview server is off: run scripts/preview.mjs or use deepcut.exe') }
+  let r; try { r = await fetch('/get?url=' + encodeURIComponent(url)) } catch { throw new Error('The preview server is off. Run scripts/preview.mjs, or use deepcut.exe.') }
   const t = await r.text();
   if (!r.ok) throw new Error(t); return t;
 };
 const api = invoke ? {
   status: () => invoke('status'), setKey: key => invoke('set_key', { key }), open: url => invoke('open_external', { url }),
 } : {
-  status: () => fetch('/status').then(r => r.json()), setKey: async () => { throw new Error('set LASTFM_API_KEY for the preview server') }, open: url => window.open(url, '_blank'),
+  status: () => fetch('/status').then(r => r.json()), setKey: async () => { throw new Error('Set LASTFM_API_KEY for the preview server.') }, open: url => window.open(url, '_blank'),
 };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let toastT; const toast = (m, bad) => { const t = $('#toast'); t.textContent = m; t.classList.toggle('bad', !!bad); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200) };
-const oops = e => toast(String(e?.message || e).slice(0, 80), true);
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'm' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
+const status = (s, bad) => { const el = $('#status'); el.textContent = s || ''; el.classList.toggle('bad', !!bad) };
+const oops = e => status(String(e?.message || e).slice(0, 140), true);
+const prog = f => { $('#prog').classList.toggle('on', f != null); if (f != null) $('#prog i').style.width = (f * 100).toFixed(1) + '%' };
 
 /* ---------- window ---------- */
 if (invoke) {
@@ -227,12 +226,16 @@ if (invoke) {
 } else { $('#wmin').hidden = $('#wmax').hidden = $('#wclose').hidden = true }
 document.addEventListener('click', e => { const a = e.target.closest('a[data-ext],a[href^="http"]'); if (a) { e.preventDefault(); api.open(a.href).catch(oops) } });
 
-/* ---------- key ---------- */
+/* ---------- last.fm key: asked for on first run, and from details ---------- */
 let hasKey = false;
-async function checkKey() { try { hasKey = (await api.status()).has_key } catch { hasKey = false } showKey(!hasKey) }
-function showKey(on) { $('#needkey').hidden = !on; if (on) { $('#hello').hidden = true; $('#key').focus() } else if (!model) $('#hello').hidden = false }
-$('#keyform').onsubmit = async e => { e.preventDefault(); try { hasKey = (await api.setKey($('#key').value)).has_key; $('#key').value = ''; showKey(!hasKey); if (hasKey) { toast('key saved'); client = makeClient(get) } } catch (err) { oops(err) } };
-$('#changekey').onclick = () => showKey($('#needkey').hidden);
+async function checkKey() { try { hasKey = (await api.status()).has_key } catch { hasKey = false } if (!hasKey) showKey(true) }
+function showKey(on) {
+  $('#needkey').hidden = !on;
+  if (on) { $('#hello').hidden = true; $('#loaded').hidden = true; $('#key').focus() }
+  else if (model) $('#loaded').hidden = false; else $('#hello').hidden = false;
+}
+$('#keyform').onsubmit = async e => { e.preventDefault(); try { hasKey = (await api.setKey($('#key').value)).has_key; $('#key').value = ''; if (hasKey) { showKey(false); client = makeClient(get); status('Key saved.') } } catch (err) { oops(err) } };
+$('#rekey').onclick = () => showKey(true);
 
 /* ---------- state ---------- */
 let client = makeClient(get);
@@ -241,19 +244,26 @@ let lyrProfile = null;
 let model = null, rows = [], shown = 0;
 let keep = new Map(), nope = new Set(); // keep: artist key -> {artist,title}
 const PAGE = 25;
+const lyricsOn = () => $('#lyrOn').checked && lyrProfile?.count >= 4;
 const storeKey = () => 'deepcut:' + model.playlist.id;
-const save = () => { if (model) localStorage.setItem(storeKey(), JSON.stringify({ keep: [...keep], nope: [...nope], niche: +$('#niche').value, newOnly: $('#newonly').checked, lyr: +$('#lyr').value })) };
+const save = () => { if (model) localStorage.setItem(storeKey(), JSON.stringify({ keep: [...keep], nope: [...nope], niche: +$('#niche').value, lyrOn: $('#lyrOn').checked, lyrW: +$('#lyrW').value, newOnly: $('#newonly').checked })) };
 function restore() {
   keep = new Map(); nope = new Set();
-  try { const s = JSON.parse(localStorage.getItem(storeKey()) || 'null'); if (s) { keep = new Map(s.keep); nope = new Set(s.nope); $('#niche').value = s.niche ?? 50; $('#newonly').checked = s.newOnly ?? true; $('#lyr').value = s.lyr ?? 40 } } catch { }
-  $('#lyron').checked = +$('#lyr').value > 0;
-  paintSlider();
+  try {
+    const s = JSON.parse(localStorage.getItem(storeKey()) || 'null');
+    if (s) {
+      keep = new Map(s.keep); nope = new Set(s.nope); $('#niche').value = s.niche ?? 50; $('#newonly').checked = s.newOnly ?? true;
+      $('#lyrOn').checked = s.lyrOn ?? (s.lyr == null ? true : s.lyr > 0); $('#lyrW').value = s.lyrW ?? (s.lyr > 0 ? s.lyr : 40);
+    }
+  } catch { }
+  paintSliders();
 }
 
 /* ---------- dig ---------- */
 const srcBox = $('#src');
 const grow = () => { srcBox.style.height = '38px'; srcBox.style.height = Math.min(160, srcBox.scrollHeight) + 'px' };
 srcBox.addEventListener('input', grow);
+window.addEventListener('resize', grow);
 srcBox.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && parseSource(srcBox.value)?.kind === 'spotify') { e.preventDefault(); $('#form').requestSubmit() } if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); $('#form').requestSubmit() } });
 
 let digging = false;
@@ -261,129 +271,149 @@ $('#form').onsubmit = async e => {
   e.preventDefault(); if (digging) return;
   if (!hasKey) { showKey(true); return }
   const src = parseSource(srcBox.value);
-  if (!src) { toast('paste a spotify link, or artist – title lines', true); return }
+  if (!src) { status('Paste a Spotify link, or lines of artist – title.', true); return }
   digging = true; $('#dig').disabled = true; prog(0.02); status('Reading the playlist.');
   try {
     const pl = await loadPlaylist(src, get);
     localStorage.setItem('deepcut:last', srcBox.value.trim());
     showPlaylist(pl);
-    status(`${pl.tracks.length} tracks. Asking Last.fm and Deezer who sounds close.`);
+    status('Asking Last.fm and Deezer who sounds close.');
     model = await gather(pl, client, (f, label, phase) => {
       prog(phase === 2 ? 0.75 + f * 0.25 : 0.05 + f * 0.7);
       status(phase === 2 ? `Checking ${label}.` : `Looking around ${label}.`);
     });
-    restore(); showProfile(); rerank(true);
-    const done = `${model.cands.length} artists considered from ${model.seeds.size} on the playlist.`;
-    prog(1); status(`${done} Reading the playlist's lyrics.`);
-    // lyrics come after the list is up: lrclib is slow on purpose (see themes.js)
-    lyrProfile = await playlistThemes(pl, lyrics, (f, label) => status(`${done} Reading lyrics: ${label}.`));
-    showThemes();
-    if (lyrProfile.count >= 4) { status(`${done} Reading the picks' lyrics.`); await rerankWithThemes() }
-    status(done);
-  } catch (err) { oops(err); status('') }
-  finally { digging = false; $('#dig').disabled = false; prog(1); setTimeout(() => prog(null), 500) }
+    restore(); showView('picks'); rerank(true);
+    prog(null); status('');
+    if ($('#lyrOn').checked) await loadLyrics();
+  } catch (err) { oops(err) }
+  finally { digging = false; $('#dig').disabled = false; prog(null) }
 };
-const prog = f => { $('#prog').classList.toggle('on', f != null); if (f != null) $('#prog i').style.width = (f * 100).toFixed(1) + '%' };
-const status = s => $('#status').textContent = s;
 
 function showPlaylist(pl) {
-  $('#hello').hidden = true; $('#rail').hidden = false; showField(false);
+  $('#hello').hidden = true; $('#needkey').hidden = true; $('#loaded').hidden = false; showField(false);
+  $('#cover').hidden = !pl.cover; if (pl.cover) $('#cover').src = pl.cover;
   $('#plname').textContent = pl.name;
-  $('#plmeta').textContent = [pl.owner, `${pl.tracks.length} tracks`].filter(Boolean).join(' · ');
-  $('#profile').textContent = ''; $('#lyrtoggle').hidden = true; lyrProfile = null; $('#rows').innerHTML = ''; $('#more').hidden = true; $('#kept').innerHTML = '';
+  $('#plcount').textContent = `${pl.tracks.length} tracks`;
+  model = null; lyrProfile = null; updateLyrics(); paintSummary();
+  $('#rows').innerHTML = ''; $('#more').hidden = true; $('#resort').hidden = true;
 }
-function showProfile() { paintSummary() }
-// one line: the playlist's top three tags, then its top three lyric themes once they're read
+
+// one line under the name: the top three tags, then the top three lyric themes once they're read
 function paintSummary() {
   const tags = model ? [...model.profile.keys()].slice(0, 3) : [];
-  const p = lyrProfile, ok = p && p.count >= 4;
-  let line = tags.length ? tags.join(', ') + '.' : '';
-  if (ok && p.top.length) line += ` lyrics about ${p.top.slice(0, 3).join(', ')}` + (p.count < p.total ? ` (from ${p.count} of ${p.total} songs).` : '.');
-  else if (p) line += ` too few lyrics found to go on (${p.count} of ${p.total}).`;
-  $('#profile').textContent = line.trim();
+  const p = lyrProfile, ok = p && p.count >= 4 && p.top.length;
+  $('#plsum').textContent = (tags.length ? tags.join(', ') + '.' : '') + (ok ? ` lyrics about ${p.top.slice(0, 3).join(', ')}.` : '');
 }
-// the link field takes the top of the screen only until a playlist is loaded; "new playlist" brings it back
+// the link field holds the top of the screen only until a playlist loads; "new playlist" brings it back
 function showField(on) {
-  $('#form').hidden = !on; $('#newpl').hidden = on || !model && $('#rail').hidden;
-  if (on) srcBox.focus();
+  $('#form').hidden = !on; $('#newpl').hidden = on;
+  if (on) { srcBox.focus(); grow() }
 }
 $('#newpl').onclick = () => showField(true);
+srcBox.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#loaded').hidden) showField(false) });
 
-/* ---------- lyric themes ---------- */
-function showThemes() {
-  const p = lyrProfile, ok = p && p.count >= 4;
-  $('#lyrtoggle').hidden = !ok;
-  paintSlider(); paintSummary();
+/* ---------- lyrics ---------- */
+// lyrics come after the list is up: lrclib is slow on purpose (see themes.js)
+async function loadLyrics() {
+  if (!lyrProfile) {
+    status("Reading the playlist's lyrics.");
+    lyrProfile = await playlistThemes(model.playlist, lyrics, (f, label) => status(`Reading lyrics: ${label}.`));
+    updateLyrics();
+  }
+  if (lyricsOn()) { status("Reading the picks' lyrics."); await rerankWithThemes() }
+  status('');
+}
+function updateLyrics() {
+  const p = lyrProfile, thin = p && p.count < 4;
+  $('#lyrCheck').classList.toggle('off', !!thin); $('#lyrOn').disabled = !!thin;
+  $('#lyrCheck').title = thin ? `Lyrics found for only ${p.count} of ${p.total} songs, not enough to compare.` : '';
+  $('#dThemes').textContent = !p ? 'Not read yet. Turn on lyrics to read them.' : thin ? 'Not enough lyrics to tell.' : p.top.join(', ');
+  $('#dWords').textContent = !p || thin ? '–' : (p.topWords.join(', ') || '–');
+  $('#dCov').textContent = p ? `${p.count} of ${p.total} songs.` : '–';
+  paintSummary();
 }
 // lyric match for an artist's current pick, or null if not known (yet)
 const themeOf = c => c.lyr && c.pick && c.lyr.title === c.pick.title && c.lyr.match ? c.lyr.match.sim : null;
 async function themeFor(c) {
-  if (!lyrProfile || lyrProfile.count < 4) return;
+  if (!lyricsOn()) return;
   const pick = await pickTrack(model, c, client, opts()).catch(() => null);
   if (!pick || (c.lyr && c.lyr.title === pick.title && !c.lyr.unknown)) return;
   const l = await lyrics(c.name, pick.title);
-  c.lyr = { title: pick.title, unknown: !l, instrumental: !!l?.instrumental, match: l?.text ? themeMatch(lyrProfile, l.text) : null };
+  c.lyr = { title: pick.title, unknown: !l, match: l?.text ? themeMatch(lyrProfile, l.text) : null };
 }
 const ensureThemes = list => Promise.all(list.map(r => themeFor(r.c).catch(() => { })));
 // after a change that alters picks: rank, then read any new picks' lyrics and rank again
 let themeRun = 0;
 async function rerankWithThemes(reset) {
   rerank(reset); $('#resort').hidden = true;
-  const t0 = Date.now();
-  if (!lyrProfile || lyrProfile.count < 4) return;
-  const run = ++themeRun, before = rows.slice(0, shown).map(r => r.c.key).join();
+  if (!lyricsOn()) return;
+  const t0 = Date.now(), run = ++themeRun, before = rows.slice(0, shown).map(r => r.c.key).join();
   await ensureThemes(rows.slice(0, Math.max(30, shown)));
-  if (run === themeRun && +$('#lyr').value > 0 && rank(model, opts()).slice(0, shown).map(r => r.c.key).join() !== before) {
+  if (run !== themeRun) return;
+  if (rank(model, opts()).slice(0, shown).map(r => r.c.key).join() !== before) {
     // a quick answer re-sorts on its own; a slow one waits for a click so the list doesn't move under you
-    if (Date.now() - t0 < 6000 && $('#list').scrollTop < 40) { rerank(); toast('sorted with lyrics') }
+    if (Date.now() - t0 < 6000 && $('#list').scrollTop < 40) rerank();
     else $('#resort').hidden = false;
-  }
+  } else render();
 }
+$('#lyrOn').onchange = async () => { save(); if ($('#lyrOn').checked) await loadLyrics(); else { $('#resort').hidden = true; rerank() } };
+$('#resort').onclick = () => { $('#resort').hidden = true; rerank(); $('#list').scrollTop = 0 };
 
 /* ---------- ranking + rows ---------- */
-const opts = () => ({ niche: +$('#niche').value / 100, keep: new Set(keep.keys()), nope, newOnly: $('#newonly').checked, lyrics: +$('#lyr').value / 100, themeOf });
+const opts = () => ({ niche: +$('#niche').value / 100, keep: new Set(keep.keys()), nope, newOnly: $('#newonly').checked, lyrics: lyricsOn() ? +$('#lyrW').value / 100 : 0, themeOf });
 function rerank(reset) {
   if (!model) return;
   rows = rank(model, opts());
   if (reset) shown = PAGE;
-  render(); showKept(); save(); showTypical();
-}
-// the median listener count of what's on screen, so the slider's effect shows
-function showTypical() {
-  const l = rows.slice(0, shown).map(r => r.listeners).sort((a, b) => a - b);
-  $('#typical').textContent = l.length ? ` · around ${fmt(l[l.length >> 1])} listeners` : '';
+  render(); save();
 }
 function render() {
   const box = $('#rows'); box.innerHTML = '';
   const list = rows.slice(0, shown);
-  if (!list.length) box.innerHTML = '<div class="empty"><i>nothing came back</i><p>Last.fm may not know these artists well. Try a longer playlist, or turn off “only artists not on the playlist”.</p></div>';
+  if (!list.length) box.innerHTML = '<div class="empty"><i>nothing came back</i><p>Last.fm may not know these artists well, or the Last.fm key has stopped working. Try a longer playlist, or change the key under details.</p></div>';
   for (const r of list) box.appendChild(row(r));
   $('#more').hidden = shown >= rows.length;
+  const l = list.map(r => r.listeners).sort((a, b) => a - b);
+  $('#dTags').textContent = [...model.profile.keys()].slice(0, 12).join(', ') || '–';
+  $('#dTypical').textContent = l.length ? `Around ${fmt(l[l.length >> 1])} listeners each.` : '–';
+  keptTab(); paintSummary();
 }
 $('#more').onclick = () => { shown += PAGE; render() };
-$('#resort').onclick = () => { $('#resort').hidden = true; rerank(); $('#list').scrollTop = 0 };
 
 const PLAY = '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M7 4.8v10.4L15.4 10z"/></svg>';
 const PAUSE = '<svg viewBox="0 0 20 20" fill="currentColor"><rect x="5.5" y="4.5" width="3" height="11" rx="1"/><rect x="11.5" y="4.5" width="3" height="11" rx="1"/></svg>';
 const looks = new Map(); // "artist\0title" -> promise of deezer lookup
+const lookup = (artist, title) => { const k = artist + '\0' + title; if (!looks.has(k)) looks.set(k, lookupTrack(client, artist, title).catch(() => null)); return looks.get(k) };
+function wireLinks(el, info) {
+  if (!info || !el.isConnected) return;
+  const sp = el.querySelector('.sp'); sp.href = info.spotify; sp.hidden = false;
+  if (info.deezer) { const dz = el.querySelector('.dz'); dz.href = info.deezer; dz.hidden = false }
+  if (info.cover) { const img = el.querySelector('img'); img.src = info.cover; img.hidden = false }
+  if (info.preview) { const b = el.querySelector('.play'); b.hidden = false; b.onclick = () => playToggle(b, info.preview) }
+}
 
-// "Close to Collide, Kidneythieves and 3 more of yours. Tagged industrial, ebm."
+// "32k listeners. Close to Collide, Kidneythieves and 3 more of yours. Lyrics share the body, death."
 const names = (xs, more) => {
   const all = xs.map(x => `<em>${esc(x)}</em>`);
   if (more) return `${all.join(', ')} and ${more} more of yours`;
   return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all.join('');
 };
-const reason = w => (w.top?.length ? `Close to ${names(w.top, w.more)}.` : 'Close to the playlist.')
-  + (w.shared.length ? ` Tagged ${w.shared.map(esc).join(', ')}.` : '');
+function sentence(r) {
+  const c = r.c, w = r.why;
+  let s = `${fmt(r.listeners)} listeners. ` + (w.top?.length ? `Close to ${names(w.top, w.more)}.` : 'Close to the playlist.');
+  const L = lyricsOn() && c.lyr && c.lyr.title === c.pick?.title ? c.lyr.match : null;
+  if (L?.shared.length) s += ` Lyrics share ${L.shared.map(esc).join(', ')}.`;
+  return s;
+}
 
 function row(r) {
   const c = r.c, el = document.createElement('div');
-  el.className = 'row' + (keep.has(c.key) ? ' isKept' : ''); el.dataset.key = c.key;
+  el.className = 'row' + (keep.has(c.key) ? ' isKept' : '');
   el.innerHTML = `
     <div class="art"><img alt="" hidden><button class="play" aria-label="play preview" hidden>${PLAY}</button></div>
     <div class="info">
       <h3><span class="t pending">finding a song</span> <span class="by">by ${esc(c.name)}</span></h3>
-      <p class="why"><b>${fmt(r.listeners)}</b> listeners. ${reason(r.why)}<span class="from"></span><span class="lyr" hidden></span></p>
+      <div class="why">${sentence(r)}</div>
       <div class="acts">
         <button class="act keep">${keep.has(c.key) ? 'kept' : 'keep'}</button>
         <button class="act nope">not this</button>
@@ -398,56 +428,32 @@ function row(r) {
   el.querySelector('.keep').onclick = () => toggleKeep(c);
   el.querySelector('.nope').onclick = () => { nope.add(c.key); keep.delete(c.key); el.style.opacity = .2; setTimeout(() => rerankWithThemes(), 180) };
   el.querySelector('.other').onclick = () => anotherSong(c, el);
-  fill(c, el);
+  fill(r, el);
   return el;
 }
 
-async function fill(c, el) {
+async function fill(r, el) {
+  const c = r.c;
   await null; // let the row get into the page first
   const pick = keep.get(c.key)?.title ? { title: keep.get(c.key).title } : await pickTrack(model, c, client, opts()).catch(() => null);
   if (!el.isConnected) return;
   const t = el.querySelector('.t');
   if (!pick) { t.textContent = 'no song found'; return }
   c.pick = c.pick || pick; t.classList.remove('pending'); t.textContent = pick.title;
-  showLyr(c, el); themeFor(c).then(() => el.isConnected && showLyr(c, el));
-  if (pick.from) el.querySelector('.from').innerHTML = ` Last.fm pairs it with <em>“${esc(pick.from.title)}”</em> by ${esc(pick.from.artist)}.`;
-  const k = c.name + '\0' + pick.title;
-  if (!looks.has(k)) looks.set(k, lookupTrack(client, c.name, pick.title).catch(() => null));
-  const info = await looks.get(k);
-  if (!el.isConnected || !info) return;
-  c.links = info;
-  const sp = el.querySelector('.sp'); sp.href = info.spotify; sp.hidden = false;
-  if (info.deezer) { const dz = el.querySelector('.dz'); dz.href = info.deezer; dz.hidden = false }
-  if (info.cover) { const img = el.querySelector('img'); img.src = info.cover; img.hidden = false }
-  if (info.preview) { const b = el.querySelector('.play'); b.hidden = false; b.onclick = () => playToggle(b, info.preview) }
-}
-
-function showLyr(c, el) {
-  const box = el.querySelector('.lyr'); if (!lyrProfile || lyrProfile.count < 4) return;
-  const L = c.lyr && c.lyr.title === c.pick?.title ? c.lyr : null; if (!L) return;
-  box.hidden = false;
-  if (L.instrumental) box.textContent = ' Instrumental.';
-  else if (L.unknown) box.textContent = " Lyrics didn't load; lrclib is busy.";
-  else if (!L.match) box.textContent = ' No lyrics found.';
-  else {
-    const m = L.match, pct = Math.round(m.sim * 100);
-    const lead = pct >= 50 ? "Lyrics close to the playlist's" : pct >= 30 ? "Some overlap with the playlist's lyrics" : "Lyrics far from the playlist's";
-    box.innerHTML = ' ' + lead + (m.shared.length ? `: ${m.shared.map(x => `<em>${esc(x)}</em>`).join(', ')}.` : '.')
-      + (m.sharedWords.length ? ` Shared words: <i>${m.sharedWords.map(esc).join(', ')}</i>.` : '');
-  }
+  themeFor(c).then(() => { if (el.isConnected) el.querySelector('.why').innerHTML = sentence(r) });
+  wireLinks(el, await lookup(c.name, pick.title));
 }
 
 async function anotherSong(c, el) {
   const d = await client.lfm('artist.gettoptracks', { artist: c.name, limit: '15' });
-  const have = model.have; const cur = c.pick?.title;
-  const pool = (d?.toptracks?.track || []).map(t => t.name).filter(n => n !== cur && !have.has(trackKey(c.name, n)));
+  const cur = c.pick?.title;
+  const pool = (d?.toptracks?.track || []).map(t => t.name).filter(n => n !== cur && !model.have.has(trackKey(c.name, n)));
   c.seen = c.seen || new Set([cur]);
   const next = pool.find(n => !c.seen.has(n)) || pool[0];
-  if (!next) { toast('no other songs found'); return }
+  if (!next) { el.querySelector('.other').textContent = 'no other songs'; return }
   c.seen.add(next); c.pick = { title: next };
-  if (keep.has(c.key)) { keep.set(c.key, { artist: c.name, title: next }); showKept(); save() }
-  const fresh = row(rows.find(r => r.c === c) || { c, why: { near: '', shared: [] }, listeners: c.listeners || 0 });
-  el.replaceWith(fresh);
+  if (keep.has(c.key)) { keep.set(c.key, { artist: c.name, title: next }); save() }
+  el.replaceWith(row(rows.find(r => r.c === c) || { c, why: { top: [], shared: [] }, listeners: c.listeners || 0 }));
 }
 
 function toggleKeep(c) {
@@ -456,27 +462,50 @@ function toggleKeep(c) {
   rerank();
 }
 
-/* ---------- kept + export ---------- */
-function showKept() {
-  const items = [...keep.values()];
-  $('#keptlabel').textContent = `kept (${items.length})`;
-  $('#kept').innerHTML = items.length ? items.map((k, i) => `<div class="kept"><span title="${esc(k.title)} by ${esc(k.artist)}"><b>${esc(k.title || '?')}</b> by ${esc(k.artist)}</span><button data-i="${i}" aria-label="remove">×</button></div>`).join('')
-    : '<span class="none">Kept songs collect here.</span>';
-  $('#kept').querySelectorAll('button').forEach(b => b.onclick = () => { const k = [...keep.keys()][+b.dataset.i]; keep.delete(k); rerank() });
-  $('#exports').hidden = !items.length;
+/* ---------- views: picks, kept, details ---------- */
+let view = 'picks';
+function keptTab() {
+  const tab = $('#keptTab');
+  tab.hidden = !keep.size && view !== 'kept'; tab.textContent = `kept (${keep.size})`;
 }
-const copy = async (text, what) => { try { await navigator.clipboard.writeText(text); toast(`copied ${what}`) } catch (e) { oops(e) } };
-$('#copylist').onclick = () => copy([...keep.values()].map(k => `${k.artist} – ${k.title}`).join('\n'), 'list');
-$('#copylinks').onclick = () => copy([...keep.values()].map(k => 'https://open.spotify.com/search/' + encodeURIComponent(`${k.artist} ${k.title}`)).join('\n'), 'links');
-$('#clearkept').onclick = () => { keep.clear(); rerank() };
-$('#keptlabel').onclick = () => { const b = $('#keptbox'); b.hidden = !b.hidden; $('#keptlabel').setAttribute('aria-expanded', String(!b.hidden)) };
+function showView(v) {
+  view = v;
+  $('#picksView').hidden = v !== 'picks'; $('#keptView').hidden = v !== 'kept'; $('#detailsView').hidden = v !== 'details';
+  $('#keptTab').setAttribute('aria-pressed', v === 'kept'); $('#detailsTab').setAttribute('aria-pressed', v === 'details');
+  if (v === 'kept') renderKept();
+  keptTab();
+}
+$('#keptTab').onclick = () => showView(view === 'kept' ? 'picks' : 'kept');
+$('#detailsTab').onclick = () => showView(view === 'details' ? 'picks' : 'details');
+function renderKept() {
+  const box = $('#keptRows'); box.innerHTML = '';
+  if (!keep.size) { box.innerHTML = '<div class="empty"><p>Nothing kept yet.</p></div>'; return }
+  for (const [key, k] of keep) {
+    const el = document.createElement('div'); el.className = 'row';
+    el.innerHTML = `
+      <div class="art"><img alt="" hidden><button class="play" aria-label="play preview" hidden>${PLAY}</button></div>
+      <div class="info">
+        <h3>${esc(k.title || '?')} <span class="by">by ${esc(k.artist)}</span></h3>
+        <div class="acts"><button class="act rm">remove</button><span class="out"><a class="sp" href="#" hidden>spotify</a><a class="dz" href="#" hidden>deezer</a></span></div>
+      </div>`;
+    el.querySelector('.rm').onclick = () => { keep.delete(key); save(); renderKept(); keptTab() };
+    box.appendChild(el);
+    lookup(k.artist, k.title).then(info => wireLinks(el, info));
+  }
+}
+const copy = async (btn, text) => {
+  try { await navigator.clipboard.writeText(text); const was = btn.textContent; btn.textContent = 'copied'; setTimeout(() => btn.textContent = was, 1400) } catch (e) { oops(e) }
+};
+$('#copylist').onclick = e => copy(e.currentTarget, [...keep.values()].map(k => `${k.artist} – ${k.title}`).join('\n'));
+$('#copylinks').onclick = e => copy(e.currentTarget, [...keep.values()].map(k => 'https://open.spotify.com/search/' + encodeURIComponent(`${k.artist} ${k.title}`)).join('\n'));
+$('#clearkept').onclick = () => { keep.clear(); rerank(); showView('picks') };
 
-/* ---------- controls ---------- */
-const paintSlider = () => { for (const s of ['#niche', '#lyr']) $(s).style.setProperty('--v', $(s).value + '%') };
+/* ---------- sliders and settings ---------- */
+const paintSliders = () => { for (const s of ['#niche', '#lyrW']) $(s).style.setProperty('--v', (($(s).value - $(s).min) / ($(s).max - $(s).min) * 100) + '%') };
 let slideT;
-$('#niche').addEventListener('input', () => { paintSlider(); clearTimeout(slideT); slideT = setTimeout(() => { for (const c of model?.cands || []) if (!keep.has(c.key) && !c.tracks.size) c.pick = null; rerankWithThemes(true) }, 160) });
+$('#niche').addEventListener('input', () => { paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => { for (const c of model?.cands || []) if (!keep.has(c.key) && !c.tracks.size) c.pick = null; rerankWithThemes(true) }, 160) });
+$('#lyrW').addEventListener('input', () => { paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => rerank(), 160) });
 $('#newonly').onchange = () => rerankWithThemes(true);
-$('#lyron').onchange = () => { $('#lyr').value = $('#lyron').checked ? 40 : 0; rerankWithThemes() };
 
 /* ---------- audio ---------- */
 const audio = $('#audio'); let playing = null;
@@ -491,6 +520,7 @@ audio.addEventListener('play', () => { if (playing) { playing.classList.add('on'
 
 /* ---------- start ---------- */
 const last = localStorage.getItem('deepcut:last'); if (last) { srcBox.value = last; grow() }
+paintSliders();
 checkKey();
 srcBox.focus();
 </script>
