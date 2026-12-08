@@ -62,7 +62,10 @@ a{color:inherit;text-decoration:none}
 .tab:hover{color:var(--ink)}
 .tab[aria-pressed=true]{color:var(--iris)}
 
-.controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px 24px;padding:0 0 14px;border-bottom:1px solid var(--soft);font-size:14px;color:var(--muted)}
+.controls{display:flex;flex-direction:column;gap:10px;padding:0 0 14px;border-bottom:1px solid var(--soft);font-size:14px;color:var(--muted)}
+.crow{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px}
+.readout{color:var(--body)}
+#lyrCheck{width:62px}
 .depth{display:flex;align-items:center;gap:12px;flex:1 1 320px;max-width:460px}
 input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:20px;background:transparent;margin:0}
 input[type=range]::-webkit-slider-runnable-track{height:2px;background:linear-gradient(90deg,var(--deep) var(--v,50%),var(--rule) var(--v,50%))}
@@ -170,9 +173,16 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
       </div>
       <div id="picksView">
         <div class="controls">
-          <label class="depth">known <input type="range" id="niche" min="0" max="100" value="50" aria-label="how well known"> obscure</label>
-          <label class="check" id="lyrCheck"><input type="checkbox" id="lyrOn" checked> lyrics</label>
-          <button id="resort" hidden>re-sort by lyrics</button>
+          <div class="crow">
+            <label class="depth">known <input type="range" id="niche" min="0" max="100" value="50" aria-label="how well known"> obscure</label>
+            <span class="readout" id="nicheOut"></span>
+          </div>
+          <div class="crow">
+            <label class="check" id="lyrCheck"><input type="checkbox" id="lyrOn" checked> lyrics</label>
+            <label class="depth" id="lyrWrap">less <input type="range" id="lyrW" min="5" max="100" value="40" aria-label="how much lyrics count"> more</label>
+            <span class="readout" id="lyrOut"></span>
+            <button id="resort" hidden>re-sort by lyrics</button>
+          </div>
           <label class="about">lyrics about <input type="text" id="kw" placeholder="your own words, like rain, neon, machines" spellcheck="false" aria-label="words the lyrics should mention"></label>
         </div>
         <div id="rows"></div>
@@ -188,7 +198,6 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt>Lyrics are about</dt><dd class="moss" id="dThemes"></dd>
         <dt>Words that recur</dt><dd id="dWords"></dd>
         <dt>Lyrics found</dt><dd id="dCov"></dd>
-        <dt>How much lyrics count</dt><dd><label class="range">a little <input type="range" id="lyrW" min="5" max="100" value="40" aria-label="how much lyrics count"> a lot</label></dd>
         <dt>Keys</dt><dd id="dKeys">–</dd>
         <dt>Tempo</dt><dd id="dTempo">–</dd>
         <dt>Picks right now</dt><dd id="dTypical"></dd>
@@ -385,6 +394,7 @@ async function loadLyrics() {
 function updateLyrics() {
   const p = lyrProfile, thin = p && p.count < 4;
   $('#lyrCheck').classList.toggle('off', !!thin); $('#lyrOn').disabled = !!thin;
+  paintSliders();
   $('#lyrCheck').title = thin ? `Lyrics found for only ${p.count} of ${p.total} songs, not enough to compare.` : '';
   $('#dThemes').textContent = !p ? 'Not read yet. Turn on lyrics to read them.' : thin ? 'Not enough lyrics to tell.' : p.top.join(', ');
   $('#dWords').textContent = !p || thin ? '–' : (p.topWords.join(', ') || '–');
@@ -420,7 +430,7 @@ async function rerankWithThemes(reset) {
     else $('#resort').hidden = false;
   } else render();
 }
-$('#lyrOn').onchange = async () => { save(); if ($('#lyrOn').checked) await loadLyrics(); else { $('#resort').hidden = true; rerank() } };
+$('#lyrOn').onchange = async () => { save(); paintSliders(); if ($('#lyrOn').checked) await loadLyrics(); else { $('#resort').hidden = true; rerank() } };
 let kwT;
 const setWords = async () => {
   const next = parseWords($('#kw').value);
@@ -657,7 +667,19 @@ paintSpotify();
 $('#clearkept').onclick = () => { keep.clear(); rerank(); showView('picks') };
 
 /* ---------- sliders and settings ---------- */
-const paintSliders = () => { for (const s of ['#niche', '#lyrW']) $(s).style.setProperty('--v', (($(s).value - $(s).min) / ($(s).max - $(s).min) * 100) + '%') };
+// each slider says what it's set to. the numbers match rank() in engine.js:
+// the slider aims at a listener count, and the lyrics weight is how far a
+// close lyric match (about twice the average) can move a song
+function paintSliders() {
+  for (const s of ['#niche', '#lyrW']) $(s).style.setProperty('--v', (($(s).value - $(s).min) / ($(s).max - $(s).min) * 100) + '%');
+  const aim = Math.pow(10, 6.2 - 2.2 * $('#niche').value / 100);
+  $('#nicheOut').textContent = `aiming for artists with around ${fmt(Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3))} listeners`;
+  const on = $('#lyrOn').checked && !$('#lyrOn').disabled;
+  $('#lyrWrap').hidden = !on;
+  const lift = Math.min(2.5, Math.pow(2, 1.8 * $('#lyrW').value / 100));
+  $('#lyrOut').textContent = $('#lyrOn').disabled ? 'not enough lyrics on this playlist to compare'
+    : !on ? 'off' : `a close lyric match lifts a song up to ${lift.toFixed(1)}×`;
+}
 let slideT;
 $('#niche').addEventListener('input', () => { paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => { for (const c of model?.cands || []) if (!keep.has(c.key) && !c.tracks.size) c.pick = null; rerankWithThemes(true) }, 160) });
 $('#lyrW').addEventListener('input', () => { paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => rerank(), 160) });
