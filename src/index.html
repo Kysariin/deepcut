@@ -71,6 +71,13 @@ a{color:inherit;text-decoration:none}
 .progress{height:2px;margin:10px 20px 0;background:var(--soft);overflow:hidden;flex:none;visibility:hidden}
 .progress.on{visibility:visible}
 .progress i{display:block;height:100%;width:0;background:var(--iris);transition:width .25s}
+/* working, with no way to say how far along: a short bar runs back and forth */
+.progress.wait{visibility:visible}
+.progress.wait i{width:28%!important;transition:none;animation:run 1.2s ease-in-out infinite}
+@keyframes run{from{transform:translateX(-100%)}to{transform:translateX(360%)}}
+@media (prefers-reduced-motion:reduce){.progress.wait i{width:100%!important;animation:breathe 1.6s ease-in-out infinite}@keyframes breathe{50%{opacity:.35}}}
+#rows.stale .row{opacity:.45;transition:opacity .2s}
+.delta{color:var(--iris)}
 #status{margin:6px 20px 0;min-height:21px;font-size:14px;color:var(--muted);flex:none}
 #status.bad{color:var(--ink)}
 
@@ -260,12 +267,12 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <div class="controls">
           <div class="crow">
             <label class="depth">known <input type="range" id="niche" min="0" max="100" value="50" aria-label="how well known"> obscure</label>
-            <span class="readout" id="nicheOut"></span>
+            <span class="readout"><span id="nicheOut"></span> <span class="delta" id="nicheDelta"></span></span>
           </div>
           <div class="crow">
             <label class="check" id="lyrCheck"><input type="checkbox" id="lyrOn" checked> lyrics</label>
             <label class="depth" id="lyrWrap">less <input type="range" id="lyrW" min="5" max="100" value="40" aria-label="how much lyrics count"> more</label>
-            <span class="readout" id="lyrOut"></span>
+            <span class="readout"><span id="lyrOut"></span> <span class="delta" id="lyrDelta"></span></span>
             <button id="resort" hidden>update the order</button>
           </div>
           <label class="about">lyrics about <input type="text" id="kw" placeholder="your own words, like rain, neon, machines" spellcheck="false" aria-label="words the lyrics should mention"></label>
@@ -347,7 +354,18 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'm' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
 const status = (s, bad) => { const el = $('#status'); el.textContent = s || ''; el.classList.toggle('bad', !!bad) };
 const oops = e => status(String(e?.message || e).slice(0, 140), true);
-const prog = f => { $('#prog').classList.toggle('on', f != null); if (f != null) $('#prog i').style.width = (f * 100).toFixed(1) + '%' };
+const prog = f => { $('#prog').classList.toggle('on', f != null); if (f != null) $('#prog i').style.width = (f * 100).toFixed(1) + '%'; paintBusy() };
+// background work: while any runs, the bar under the form runs and the status
+// says what it is. stale: the rows on screen are about to change
+const work = new Map(); // key -> {label, stale}
+function busy(key, label, stale) { work.set(key, { label, stale }); paintBusy() }
+function idle(key) { work.delete(key); paintBusy() }
+function paintBusy() {
+  const on = work.size > 0 && !$('#prog').classList.contains('on');
+  $('#prog').classList.toggle('wait', on);
+  $('#rows').classList.toggle('stale', [...work.values()].some(w => w.stale));
+  if (!digging) status(on ? [...work.values()].at(-1).label : '');
+}
 
 /* ---------- window ---------- */
 if (invoke) {
@@ -493,6 +511,7 @@ $('#form').onsubmit = async e => {
 };
 
 function showPlaylist(pl) {
+  moveFrom = null; $('#nicheDelta').textContent = ''; $('#lyrDelta').textContent = '';
   $('#needkey').hidden = true; go('picks');
   $('#cover').hidden = !pl.cover; if (pl.cover) $('#cover').src = pl.cover;
   $('#plname').textContent = pl.name;
@@ -567,13 +586,12 @@ function mixLine(f) {
 async function loadLyrics() {
   const m = model, still = () => model === m && !digging; // stop if another dig started
   if (!lyrProfile) {
-    status("Reading the playlist's lyrics.");
-    const p = await playlistThemes(m.playlist, lyrics, (f, label) => { if (still()) status(`Reading lyrics: ${label}.`) });
+    busy('lyrics', "Reading the playlist's lyrics.");
+    const p = await playlistThemes(m.playlist, lyrics, (f, label) => { if (still()) busy('lyrics', `Reading lyrics: ${label}.`) }).finally(() => idle('lyrics'));
     if (model !== m) return;
     lyrProfile = p; updateLyrics();
   }
-  if (lyricsOn() && still()) { status("Reading the picks' lyrics."); await rerankWithThemes() }
-  if (still()) status('');
+  if (lyricsOn() && still()) await rerankWithThemes();
 }
 function updateLyrics() {
   const p = lyrProfile, thin = p && p.count < 4;
@@ -605,10 +623,11 @@ const altOf = (artist, title) => lookup(artist, title).then(i => i?.artistName ?
 async function maybeDeepen() {
   const m = model;
   if (!m || m.deep || +$('#niche').value < 60) return;
-  status('Looking further out for smaller artists.');
+  busy('deepen', 'Looking further out for smaller artists.');
   await deepen(m, client).catch(() => { });
+  idle('deepen');
   if (model !== m) return;
-  status(''); rerankWithThemes();
+  rerankWithThemes();
 }
 const ensureReach = list => Promise.all(list.map(r => pickTrack(model, r.c, client, opts()).then(() => songReach(client, r.c)).catch(() => { })));
 const ensureThemes = list => Promise.all(list.map(r => themeFor(r.c).catch(() => { })));
@@ -617,17 +636,38 @@ let themeRun = 0;
 async function rerankWithThemes(reset) {
   rerank(reset); $('#resort').hidden = true;
   if (!model) return;
-  const t0 = Date.now(), run = ++themeRun, before = rows.slice(0, shown).map(r => r.c.key).join();
-  // how well known each pick's song really is, and its lyrics if they count.
-  // a second round covers picks that moved up in the first
+  const k = 'rerank' + themeRun; // each run its own key, so an old one finishing doesn't clear a new one
+  busy(k, 'Updating the picks.', reset);
+  try { await rerankInner(k) } finally { idle(k) }
+}
+async function rerankInner(k) {
+  const run = ++themeRun;
+  // first how well known each pick's song really is (quick, last.fm), so the
+  // slider's effect shows soon. a second round covers picks that moved up
   const n = Math.max(terms.length ? 50 : 35, shown);
+  let t0 = Date.now(), before = rows.slice(0, shown).map(r => r.c.key).join();
   for (let round = 0; round < 2; round++) {
     const list = rank(model, opts()).slice(0, n);
-    await Promise.all([ensureReach(list), wantLyrics() ? ensureThemes(list) : null, sortBy !== 'fit' ? ensureFeats(list) : null]);
+    await Promise.all([ensureReach(list), sortBy !== 'fit' ? ensureFeats(list) : null]);
     if (run !== themeRun) return;
   }
+  settle(t0, before); idle(k);
+  // then lyrics, which are slower (lrclib asks for patience): read in the
+  // background, the order updates once they're in
+  if (!wantLyrics()) return;
+  busy('lyr' + run, "Reading the picks' lyrics.");
+  try {
+    t0 = Date.now(); before = rows.slice(0, shown).map(r => r.c.key).join();
+    for (let round = 0; round < 2; round++) {
+      await ensureThemes(rank(model, opts()).slice(0, n));
+      if (run !== themeRun) return;
+    }
+    settle(t0, before);
+  } finally { idle('lyr' + run) }
+}
+// a quick answer re-sorts on its own; a slow one waits for a click so the list doesn't move under you
+function settle(t0, before) {
   if (ranked().slice(0, shown).map(r => r.c.key).join() !== before) {
-    // a quick answer re-sorts on its own; a slow one waits for a click so the list doesn't move under you
     if (Date.now() - t0 < 6000 && $('#list').scrollTop < 40) rerank();
     else $('#resort').hidden = false;
   } else render();
@@ -638,8 +678,7 @@ const setWords = async () => {
   const next = parseWords($('#kw').value);
   if (next.map(t => t.raw).join() === terms.map(t => t.raw).join()) return;
   terms = next; save(); if (!model) return;
-  if (terms.length) status('Reading lyrics for your words.');
-  await rerankWithThemes(true); status('');
+  await rerankWithThemes(true);
 };
 $('#kw').addEventListener('input', () => { clearTimeout(kwT); kwT = setTimeout(setWords, 900) });
 $('#kw').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(kwT); setWords() } });
@@ -667,7 +706,7 @@ function render() {
   const l = list.map(r => r.listeners).sort((a, b) => a - b);
   $('#dTags').textContent = [...model.profile.keys()].slice(0, 12).join(', ') || '–';
   $('#dTypical').textContent = l.length ? `Around ${fmt(l[l.length >> 1])} listeners each.` : '–';
-  keptTab(); paintSummary();
+  keptTab(); paintSummary(); paintNow();
 }
 $('#more').onclick = async () => {
   shown += PAGE;
@@ -753,7 +792,7 @@ async function fill(r, el) {
 }
 
 async function anotherSong(c, el) {
-  const d = await client.lfm('artist.gettoptracks', { artist: c.name, limit: '15' });
+  const d = await client.lfm('artist.gettoptracks', { artist: c.name, limit: '15', ...(c.exact && { autocorrect: '0' }) });
   const cur = c.pick?.title;
   const pool = (d?.toptracks?.track || []).map(t => t.name).filter(n => n !== cur && !model.have.has(trackKey(c.name, n)));
   c.seen = c.seen || new Set([cur]);
@@ -837,10 +876,11 @@ async function setSort(s) {
     const todo = list.filter(r => !featOf(r.c));
     let done = list.length - todo.length;
     const say = () => { if (run === sortRun) $('#sortOut').textContent = done < list.length ? `finding key and tempo, ${done} of ${list.length}` : '' };
-    say();
+    say(); busy('sort', 'Finding key and tempo.');
     // a few slow lookups shouldn't hold up the rest: after 12s sort what's known,
     // and offer to update the order when the stragglers come in
     const all = ensureFeats(todo, () => { done++; say() });
+    all.finally(() => idle('sort'));
     const late = await Promise.race([all.then(() => false), new Promise(ok => setTimeout(ok, 12000, true))]);
     if (run !== sortRun) return;
     if (late) all.then(() => { if (run === sortRun) { $('#sortOut').textContent = ''; $('#resort').hidden = false } });
@@ -1083,16 +1123,39 @@ $('#clearkept').onclick = () => { keep.clear(); rerank(); go('picks') };
 function paintSliders() {
   for (const s of ['#niche', '#lyrW']) $(s).style.setProperty('--v', (($(s).value - $(s).min) / ($(s).max - $(s).min) * 100) + '%');
   const aim = Math.pow(10, 6.2 - 2.2 * $('#niche').value / 100);
-  $('#nicheOut').textContent = `aiming for artists with around ${fmt(Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3))} listeners`;
+  $('#nicheOut').dataset.aim = `Aiming for around ${fmt(Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3))} listeners`;
+  if (model && rows.length) paintNow(); else $('#nicheOut').textContent = $('#nicheOut').dataset.aim + '.';
   const on = $('#lyrOn').checked && !$('#lyrOn').disabled;
   $('#lyrWrap').hidden = !on;
   const lift = Math.min(2.5, Math.pow(2, 1.8 * $('#lyrW').value / 100));
+  const reading = on && model && !lyrProfile;
+  $('#lyrW').disabled = !!reading;
   $('#lyrOut').textContent = $('#lyrOn').disabled ? 'not enough lyrics on this playlist to compare'
-    : !on ? 'off' : `a close lyric match lifts a song up to ${lift.toFixed(1)}×`;
+    : !on ? 'off' : reading ? "reading your playlist's lyrics first, then this works"
+    : `a close lyric match lifts a song up to ${lift.toFixed(1)}×`;
 }
 let slideT;
-$('#niche').addEventListener('input', () => { paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => { for (const c of model?.cands || []) if (!keep.has(c.key)) c.pick = null; rerankWithThemes(true); maybeDeepen() }, 160) });
-$('#lyrW').addEventListener('input', () => { paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => rerank(), 160) });
+// after a slider moves, what it did: how many of the top songs are new or moved.
+// compared with the list as it was when you started sliding
+let moveFrom = null;
+function markMove(el) {
+  if (moveFrom?.el === el) return;
+  for (const d of ['#nicheDelta', '#lyrDelta']) $(d).textContent = '';
+  moveFrom = { el, keys: rows.slice(0, PAGE).map(r => r.c.key) };
+}
+function paintNow() {
+  // what the known–obscure slider got: the spread of the top songs' listeners
+  const l = rows.slice(0, PAGE).map(r => r.listeners).filter(Boolean).sort((a, b) => a - b);
+  const aim = aimListeners(+$('#niche').value / 100);
+  $('#nicheOut').textContent = $('#nicheOut').dataset.aim + (l.length >= 5
+    ? `. The top ${l.length} have ${fmt(l[2])} to ${fmt(l[l.length - 3])}, middle ${fmt(l[l.length >> 1])}${l[l.length >> 1] > aim * 5 ? '. Nothing closer turned up for this one' : ''}.` : '.');
+  if (!moveFrom) return;
+  const now = rows.slice(0, PAGE).map(r => r.c.key), old = new Set(moveFrom.keys);
+  const fresh = now.filter(k => !old.has(k)).length, moved = now.filter((k, i) => old.has(k) && moveFrom.keys[i] !== k).length;
+  $(moveFrom.el).textContent = fresh ? `${fresh} new in the top ${now.length}.` : moved ? `${moved} moved in the top ${now.length}.` : 'No change to the top songs.';
+}
+$('#niche').addEventListener('input', () => { markMove('#nicheDelta'); paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => { for (const c of model?.cands || []) if (!keep.has(c.key)) c.pick = null; rerankWithThemes(true); maybeDeepen() }, 160) });
+$('#lyrW').addEventListener('input', () => { markMove('#lyrDelta'); paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => rerank(), 160) });
 $('#newonly').onchange = () => rerankWithThemes(true);
 
 /* ---------- audio ---------- */

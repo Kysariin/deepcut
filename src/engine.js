@@ -240,25 +240,9 @@ export async function gather(pl, client, onProgress = () => {}) {
   // second pass: listeners and tags for the strongest candidates
   const pre = [...cands.values()].map(c => ({ c, b: base(c) })).sort((a, b) => b.b - a.b).slice(0, 140).map(x => x.c);
   let d2 = 0;
-  await Promise.all(pre.map(c => lfm('artist.getinfo', { artist: c.name }).then(d => {
-    const a = d?.artist;
-    if (a) {
-      c.listeners = +a.stats?.listeners || 0;
-      c.tags = arr(a.tags?.tag).map(t => norm(t.name)).filter(goodTag);
-      c.url = a.url;
-      if (a.name) c.name = a.name;
-    }
-    onProgress(++d2 / pre.length, c.name, 2);
-  })));
+  await Promise.all(pre.map(c => artistInfo(lfm, c).then(() => onProgress(++d2 / pre.length, c.name, 2))));
 
-  // a duo or "feat." name counts as its first artist: that artist's listeners
-  // if bigger, and left out like the playlist's own artists if it's one of them
-  await Promise.all(pre.filter(c => nameParts(c.name).length > 1).map(async c => {
-    const main = nameParts(c.name)[0];
-    if (seeds.has(artistKey(main))) c.own = true;
-    const l = +(await lfm('artist.getinfo', { artist: main }))?.artist?.stats?.listeners || 0;
-    if (l > (c.listeners || 0)) c.listeners = l;
-  }));
+  await collabs(lfm, pre, seeds);
 
   // normalise the seed tag profile to unit length
   const top = [...tagProfile.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40);
@@ -266,6 +250,33 @@ export async function gather(pl, client, onProgress = () => {}) {
   const profile = new Map(top.map(([t, v]) => [t, v / len]));
 
   return { playlist: pl, seeds, have, cands: pre, profile };
+}
+
+// listeners, tags and link for a candidate. last.fm's autocorrect fixes case
+// and small typos, but now and then it swaps a small artist for a different
+// one entirely (a dream pop band turning into a broadway composer): then the
+// answer is for someone else, so ask again for the name exactly as given
+async function artistInfo(lfm, c) {
+  let a = (await lfm('artist.getinfo', { artist: c.name }))?.artist;
+  if (a?.name && !sameArtist(a.name, c.name)) { c.exact = true; a = (await lfm('artist.getinfo', { artist: c.name, autocorrect: '0' }))?.artist }
+  if (!a) return;
+  c.listeners = +a.stats?.listeners || 0;
+  c.tags = arr(a.tags?.tag).map(t => norm(t.name)).filter(goodTag);
+  c.url = a.url;
+  if (a.name && sameArtist(a.name, c.name)) c.name = a.name;
+}
+
+// a shared credit ("A & B", "A feat. B", a cast list) is as well known as the
+// biggest name in it: a soundtrack song credited to six actors isn't obscure
+// because that exact credit has few listeners. one of the playlist's own
+// artists in it leaves it out, like the artist alone would be
+async function collabs(lfm, list, seeds) {
+  await Promise.all(list.filter(c => nameParts(c.name).length > 1).map(async c => {
+    const parts = nameParts(c.name).slice(0, 6);
+    if (parts.some(x => seeds.has(artistKey(x)))) c.own = true;
+    const ls = await Promise.all(parts.map(x => lfm('artist.getinfo', { artist: x }).then(d => +d?.artist?.stats?.listeners || 0, () => 0)));
+    c.listeners = Math.max(c.listeners || 0, ...ls);
+  }));
 }
 
 function base(c) {
@@ -311,7 +322,9 @@ export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), n
     // for less, so being as obscure (or as known) as asked can win
     const b = Math.pow(base(c) / maxBase, 0.5 - 0.3 * Math.abs(niche - 0.5) * 2);
     const ts = tagSim(profile, c.tags);
-    const tagMult = c.tags?.length ? 0.35 + 1.3 * ts : 0.6;
+    // an artist tagged nothing like the playlist (a musical cast that last.fm
+    // links to a pop song on it) drops well down, however obscure it is
+    const tagMult = c.tags?.length ? 0.08 + 1.6 * ts : 0.5;
     // how known this pick is: the artist's listeners, or its song's (times
     // 2.5, a song has fewer listeners than its artist) if that's bigger
     const artistLis = c.listeners ?? (c.dzFans ? c.dzFans * 4 : 50000);
@@ -359,7 +372,7 @@ export async function deepen(model, client, onProgress = () => {}) {
   const top = Math.max(...roots.map(base), 1e-9);
   const fresh = new Map();
   let done = 0;
-  await Promise.all(roots.map(r => lfm('artist.getsimilar', { artist: r.name, limit: '40' }).then(d => {
+  await Promise.all(roots.map(r => lfm('artist.getsimilar', { artist: r.name, limit: '40', ...(r.exact && { autocorrect: '0' }) }).then(d => {
     const w = 0.9 * base(r) / top;
     const from = [...r.via.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]);
     for (const a of arr(d?.similarartists?.artist)) {
@@ -371,12 +384,8 @@ export async function deepen(model, client, onProgress = () => {}) {
     onProgress(++done / roots.length, r.name);
   })));
   const add = [...fresh.values()].sort((a, b) => base(b) - base(a)).slice(0, 70);
-  await Promise.all(add.map(c => lfm('artist.getinfo', { artist: c.name }).then(d => {
-    const a = d?.artist; if (!a) return;
-    c.listeners = +a.stats?.listeners || 0;
-    c.tags = arr(a.tags?.tag).map(t => norm(t.name)).filter(goodTag);
-    c.url = a.url; if (a.name) c.name = a.name;
-  })));
+  await Promise.all(add.map(c => artistInfo(lfm, c)));
+  await collabs(lfm, add, model.seeds);
   model.cands.push(...add.filter(c => c.listeners != null));
   return true;
 }
@@ -392,7 +401,7 @@ export const aimListeners = niche => Math.pow(10, 6.2 - 2.2 * niche);
 // to what the slider aims for (a song has roughly a third of its artist's listeners)
 export async function pickTrack(model, c, client, { niche = 0.5 } = {}) {
   if (c.pick) return c.pick;
-  const d = await client.lfm('artist.gettoptracks', { artist: c.name, limit: '15' });
+  const d = await client.lfm('artist.gettoptracks', { artist: c.name, limit: '15', ...(c.exact && { autocorrect: '0' }) });
   const tops = arr(d?.toptracks?.track).filter(t => !model.have.has(trackKey(c.name, t.name))).map(t => ({ title: t.name, lis: +t.listeners || 0 }));
   const linked = [...c.tracks.values()].sort((a, b) => b.score - a.score)[0];
   const target = aimListeners(niche) / 3;
