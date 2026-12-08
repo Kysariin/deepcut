@@ -17,7 +17,7 @@ uses last.fm, deezer, lrclib and lyrics.ovh (lyrics). i'll explain the ranking h
 
 ## key + bpm
 
-camelot key and bpm from reccobeats, so you can see what mixes into what. more on this later.
+camelot key and bpm from reccobeats, so you can see what mixes into what. picks can be ordered by how they mix with your playlist, by tempo or by key. kept songs can be put in a set order (smoothest, build up, wind down) or moved around by hand. more on this later.
 
 ## your own words
 

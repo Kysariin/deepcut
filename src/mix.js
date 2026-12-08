@@ -2,6 +2,8 @@
 // spotify closed off (key, mode, tempo) and takes a spotify track id or an
 // isrc. no key needed.
 
+import { cacheGet, cacheSet, ttlOf } from './cache.js';
+
 const RB = 'https://api.reccobeats.com/v1/audio-features?ids=';
 
 // spotify key numbers (0 = C) and mode (1 = major) to the camelot wheel
@@ -13,19 +15,40 @@ export function camelot(key, mode) {
 
 const tidy = f => f && ({ cam: camelot(f.key, f.mode), bpm: f.tempo ? Math.round(f.tempo) : null, spotify: f.href || '' });
 
-// ids -> Map(id -> {cam, bpm, spotify}); ids are spotify ids or isrcs
+// ids -> Map(id -> {cam, bpm, spotify}); ids are spotify ids or isrcs.
+// each song is saved on its own (a song reccobeats doesn't have is
+// remembered for a week), and only the unknown ones are asked for, 40 at a time
 export async function features(client, ids) {
-  const out = new Map();
-  for (let i = 0; i < ids.length; i += 40) {
-    const chunk = ids.slice(i, i + 40);
-    const d = await client.json(RB + chunk.join(','));
+  const out = new Map(), ask = [];
+  await Promise.all([...new Set(ids)].map(async id => {
+    const v = await cacheGet('rb:' + id);
+    if (v === undefined) ask.push(id); else if (v) out.set(id, v);
+  }));
+  await Promise.all(Array.from({ length: Math.ceil(ask.length / 40) }, (_, i) => ask.slice(i * 40, i * 40 + 40)).map(async chunk => {
+    let d; try { d = JSON.parse(await client.get(RB + chunk.join(','))) } catch { return } // not answered: ask again next time
+    const got = new Set();
     for (const f of d?.content || []) {
       const t = tidy(f), sp = (f.href || '').split('/').pop();
-      if (chunk.includes(sp)) out.set(sp, t);
-      if (f.isrc && chunk.includes(f.isrc)) out.set(f.isrc, t);
+      for (const id of [sp, f.isrc]) if (id && chunk.includes(id)) { out.set(id, t); got.add(id); cacheSet('rb:' + id, t, ttlOf(RB)) }
     }
-  }
+    for (const id of chunk) if (!got.has(id)) cacheSet('rb:' + id, null, 7 * 864e5);
+  }));
   return out;
+}
+
+// one song at a time, but sent together: calls in the same moment share a request
+export function featureBatcher(client) {
+  let waiting = new Map(), timer = null;
+  return id => new Promise(ok => {
+    if (!id) return ok(null);
+    (waiting.get(id) || waiting.set(id, []).get(id)).push(ok);
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const batch = waiting; waiting = new Map();
+      const got = await features(client, [...batch.keys()]).catch(() => new Map());
+      for (const [k, oks] of batch) for (const f of oks) f(got.get(k) || null);
+    }, 40);
+  });
 }
 
 // next to each other on the wheel, or the relative major/minor

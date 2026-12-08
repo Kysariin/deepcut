@@ -2,6 +2,8 @@
 // `get(url) -> text` function the caller passes in, so the same code runs in
 // the app (rust does the fetching) and in node for testing.
 
+import { cacheGet, cacheSet, ttlOf } from './cache.js';
+
 const LFM = 'https://ws.audioscrobbler.com/2.0/?';
 const DZ = 'https://api.deezer.com/';
 
@@ -12,6 +14,8 @@ const DZ = 'https://api.deezer.com/';
 // and let a long enough name match inside the other
 const squash = s => norm(s).replace(/ /g, '');
 const close = (x, y) => !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 5 && (x.includes(y) || y.includes(x))));
+// one key per artist however it's spaced, so spellings merge into one candidate
+export const artistKey = s => squash(s);
 export const sameArtist = (a, b) => close(squash(a), squash(b));
 export const sameTitle = (a, b) => close(normTitle(a).replace(/ /g, ''), normTitle(b).replace(/ /g, ''));
 
@@ -122,10 +126,21 @@ function pool(n) {
   return f => new Promise((ok, no) => { q.push([f, ok, no]); next() });
 }
 
-export function makeClient(get, { concurrency = 6 } = {}) {
-  const cache = new Map(); const run = pool(concurrency);
+export function makeClient(get, { concurrency = 8 } = {}) {
+  const cache = new Map();
+  // a queue per service, so slow deezer doesn't hold up last.fm and back.
+  // deezer gets fewer at once: it allows about 10 requests a second
+  const pools = { dz: pool(5), lfm: pool(concurrency), other: pool(6) };
+  const poolOf = url => url.startsWith(DZ) ? pools.dz : url.startsWith(LFM) ? pools.lfm : pools.other;
+  // memory first, then what earlier runs saved, then the network
   const json = url => {
-    if (!cache.has(url)) cache.set(url, run(() => get(url)).then(t => JSON.parse(t)).catch(() => null));
+    if (!cache.has(url)) cache.set(url, (async () => {
+      const saved = await cacheGet(url);
+      if (saved !== undefined) return saved;
+      const d = await poolOf(url)(() => get(url)).then(t => JSON.parse(t)).catch(() => null);
+      if (d && !d.error) cacheSet(url, d, ttlOf(url));
+      return d;
+    })());
     return cache.get(url);
   };
   const lfm = (method, params) => json(LFM + new URLSearchParams({ method, autocorrect: '1', ...params })).then(d => (d && !d.error) ? d : null);
@@ -157,7 +172,7 @@ export async function gather(pl, client, onProgress = () => {}) {
   const have = new Set(); // track keys already on the playlist
   for (const t of pl.tracks) {
     t.artists.forEach((a, i) => {
-      const k = norm(a); if (!k) return;
+      const k = artistKey(a); if (!k) return;
       const s = seeds.get(k) || { name: a, w: 0 };
       s.w += i === 0 ? 1 : 0.5; seeds.set(k, s);
     });
@@ -168,7 +183,7 @@ export async function gather(pl, client, onProgress = () => {}) {
 
   const cands = new Map(); // norm artist -> candidate
   const cand = name => {
-    const k = norm(name);
+    const k = artistKey(name);
     if (!cands.has(k)) cands.set(k, { key: k, name, lfm: 0, dz: 0, trk: 0, via: new Map(), tracks: new Map(), own: seeds.has(k) });
     return cands.get(k);
   };
@@ -236,6 +251,15 @@ export async function gather(pl, client, onProgress = () => {}) {
     onProgress(++d2 / pre.length, c.name, 2);
   })));
 
+  // a duo or "feat." name counts as its first artist: that artist's listeners
+  // if bigger, and left out like the playlist's own artists if it's one of them
+  await Promise.all(pre.filter(c => nameParts(c.name).length > 1).map(async c => {
+    const main = nameParts(c.name)[0];
+    if (seeds.has(artistKey(main))) c.own = true;
+    const l = +(await lfm('artist.getinfo', { artist: main }))?.artist?.stats?.listeners || 0;
+    if (l > (c.listeners || 0)) c.listeners = l;
+  }));
+
   // normalise the seed tag profile to unit length
   const top = [...tagProfile.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40);
   const len = Math.hypot(...top.map(t => t[1])) || 1;
@@ -283,15 +307,22 @@ export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), n
   for (const c of cands) {
     if (newOnly && c.own) continue;
     if (nope.has(c.key)) continue;
-    const b = Math.sqrt(base(c) / maxBase); // tame a few runaway names
+    // how strongly similar it is. toward either end of the slider this counts
+    // for less, so being as obscure (or as known) as asked can win
+    const b = Math.pow(base(c) / maxBase, 0.5 - 0.3 * Math.abs(niche - 0.5) * 2);
     const ts = tagSim(profile, c.tags);
     const tagMult = c.tags?.length ? 0.35 + 1.3 * ts : 0.6;
-    const lis = c.listeners ?? (c.dzFans ? c.dzFans * 4 : 50000);
+    // how known this pick is: the artist's listeners, or its song's (times
+    // 2.5, a song has fewer listeners than its artist) if that's bigger
+    const artistLis = c.listeners ?? (c.dzFans ? c.dzFans * 4 : 50000);
+    const lis = Math.max(artistLis, (c.pick?.reach || 0) * 2.5);
     // the slider picks a listener level to aim for, from ~1.6m (known) to ~10k
-    // (obscure); artists are scored by how far they are from it, on a log scale
-    const aim = 6.2 - 2.2 * niche;
+    // (obscure); picks are scored by how far they are from it, on a log scale
+    const aim = Math.log10(aimListeners(niche));
     const off = Math.log10(lis + 1) - aim;
-    const nicheMult = Math.exp(-0.9 * off * off) * (lis < 300 ? 0.6 : 1);
+    // and the further the slider is pushed, the harder it pulls
+    const k = 0.9 + 1.2 * Math.abs(niche - 0.5) * 2;
+    const nicheMult = Math.exp(-k * off * off) * (lis < 300 ? 0.6 : 1);
     let f = 0; tagVec(c.tags).forEach((w, t) => f += w * (fb.get(t) || 0));
     const fbMult = Math.exp(Math.max(-1.2, Math.min(1.2, 0.35 * f)));
     const sim = themeOf(c);
@@ -313,19 +344,83 @@ function explain(c, profile) {
   return { top: via.slice(0, 2), more: Math.max(0, via.length - 2), shared, viaCount: via.length };
 }
 
+/* ---------- going deeper ---------- */
+
+// similar-artist lists lean toward well-known names, so the obscure end runs
+// thin. this looks one step further out: artists similar to the smaller
+// candidates, which are usually smaller still. runs once per dig, when the
+// slider goes toward obscure
+export async function deepen(model, client, onProgress = () => {}) {
+  if (model.deep) return false; model.deep = true;
+  const { lfm } = client;
+  const known = new Set([...model.cands.map(c => c.key), ...model.seeds.keys()]);
+  const roots = model.cands.filter(c => !c.own && c.listeners && c.listeners < 200000).sort((a, b) => base(b) - base(a)).slice(0, 16);
+  if (!roots.length) return false;
+  const top = Math.max(...roots.map(base), 1e-9);
+  const fresh = new Map();
+  let done = 0;
+  await Promise.all(roots.map(r => lfm('artist.getsimilar', { artist: r.name, limit: '40' }).then(d => {
+    const w = 0.9 * base(r) / top;
+    const from = [...r.via.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]);
+    for (const a of arr(d?.similarartists?.artist)) {
+      const m = +a.match || 0, k = artistKey(a.name); if (m <= 0 || known.has(k)) continue;
+      const c = fresh.get(k) || { key: k, name: a.name, lfm: 0, dz: 0, trk: 0, via: new Map(), tracks: new Map(), own: false, deep: true };
+      c.lfm += m * w; for (const s of from) c.via.set(s, (c.via.get(s) || 0) + m * w * 0.5);
+      fresh.set(k, c);
+    }
+    onProgress(++done / roots.length, r.name);
+  })));
+  const add = [...fresh.values()].sort((a, b) => base(b) - base(a)).slice(0, 70);
+  await Promise.all(add.map(c => lfm('artist.getinfo', { artist: c.name }).then(d => {
+    const a = d?.artist; if (!a) return;
+    c.listeners = +a.stats?.listeners || 0;
+    c.tags = arr(a.tags?.tag).map(t => norm(t.name)).filter(goodTag);
+    c.url = a.url; if (a.name) c.name = a.name;
+  })));
+  model.cands.push(...add.filter(c => c.listeners != null));
+  return true;
+}
+
 /* ---------- picking a song per artist ---------- */
 
-// the best track for an artist: one last.fm already linked to a song on the
-// playlist if there is one, else a well-liked track that isn't already there
+// the listener count the known–obscure slider aims for: ~1.6m at known, ~10k at obscure
+export const aimListeners = niche => Math.pow(10, 6.2 - 2.2 * niche);
+
+// the song to suggest for an artist. one last.fm linked to a song on the
+// playlist comes first, unless the slider is toward obscure and it's one of
+// the artist's biggest songs. otherwise the song whose popularity is closest
+// to what the slider aims for (a song has roughly a third of its artist's listeners)
 export async function pickTrack(model, c, client, { niche = 0.5 } = {}) {
   if (c.pick) return c.pick;
-  const linked = [...c.tracks.entries()].sort((a, b) => b[1].score - a[1].score)[0];
-  if (linked) { const [artist, title] = JSON.parse([...linked[1].via][0]); return (c.pick = { title: linked[1].title, from: { artist, title } }) }
-  const d = await client.lfm('artist.gettoptracks', { artist: c.name, limit: '8' });
-  const tops = arr(d?.toptracks?.track).filter(t => !model.have.has(trackKey(c.name, t.name)));
-  // with niche turned up, skip the single everyone already knows
-  const t = tops[niche >= 0.7 && tops.length > 3 ? 1 : 0];
-  return (c.pick = t ? { title: t.name } : null);
+  const d = await client.lfm('artist.gettoptracks', { artist: c.name, limit: '15' });
+  const tops = arr(d?.toptracks?.track).filter(t => !model.have.has(trackKey(c.name, t.name))).map(t => ({ title: t.name, lis: +t.listeners || 0 }));
+  const linked = [...c.tracks.values()].sort((a, b) => b.score - a.score)[0];
+  const target = aimListeners(niche) / 3;
+  if (linked) {
+    const lis = tops.find(t => sameTitle(t.title, linked.title))?.lis || 0;
+    const tooBig = niche >= 0.6 && tops.length > 3 && lis > target * 3;
+    if (!tooBig) { const [artist, title] = JSON.parse([...linked.via][0]); return (c.pick = { title: linked.title, lis, from: { artist, title } }) }
+  }
+  if (!tops.length) return (c.pick = null);
+  const off = t => Math.abs(Math.log10(t.lis + 1) - Math.log10(target));
+  const t = niche < 0.35 ? tops[0] : tops.slice(0, 12).reduce((b, x) => off(x) < off(b) ? x : b);
+  return (c.pick = { title: t.title, lis: t.lis });
+}
+
+// "Cocteau Twins, Harold Budd" -> ["Cocteau Twins", "Harold Budd"]
+export const nameParts = name => (name || '').split(/\s*(?:,|&|\+|\bfeat\.?|\bft\.?|\bwith\b|\bx\b|\bvs\.?)\s*/i).map(s => s.trim()).filter(Boolean);
+const related = (a, b) => nameParts(a).some(x => nameParts(b).some(y => sameArtist(x, y))) || sameArtist(a, b);
+
+// how many people know the picked song, under any name it's listed as. last.fm
+// keeps a song separately for each spelling of the artist, so a famous song
+// under a rare duo name ("Sea, Swallow Me" by "Cocteau Twins, Harold Budd")
+// would otherwise look obscure
+export async function songReach(client, c) {
+  const p = c.pick; if (!p || p.reach != null) return p?.reach;
+  const d = await client.lfm('track.search', { track: p.title, limit: '20' });
+  const same = arr(d?.results?.trackmatches?.track).filter(t => sameTitle(t.name, p.title) && related(t.artist, c.name));
+  p.reach = Math.max(p.lis || 0, ...same.map(t => +t.listeners || 0));
+  return p.reach;
 }
 
 // 30 second preview, cover and links, from deezer

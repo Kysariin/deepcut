@@ -95,6 +95,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .check input:disabled{border-color:var(--dim);background:transparent;cursor:default}
 .check.off{color:var(--dim);cursor:default}
 .about{display:flex;align-items:center;gap:10px;flex:1 1 100%}
+.sorts{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px}
+.sorts .tab:disabled{color:var(--dim);cursor:default}
+.group{margin:0;padding:16px 6px 4px;font-size:13px;color:var(--muted);border-top:1px solid var(--soft)}
+.group:first-child{border-top:0;padding-top:8px}
 .about input{flex:1;min-width:0;border:0;border-bottom:1px solid var(--rule);background:transparent;outline:0;padding:4px 0;font:inherit;color:var(--ink);caret-color:var(--iris);user-select:text}
 .about input:focus{border-bottom-color:var(--deep)}
 .about input::placeholder{color:var(--dim)}
@@ -142,12 +146,23 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .keptmsg{margin:0 6px 10px;font-size:14px;line-height:1.5;color:var(--body)}
 .keptmsg a{color:var(--iris)}
 .keptbar .x{color:var(--muted);margin-left:auto}
+.keptbar.order{padding-top:0;flex-wrap:wrap;gap:6px 18px}
+.keptbar.order span:first-child{color:var(--muted)}
+#setsum{cursor:default}
+.pos{font:400 13px var(--mono);color:var(--muted);margin-right:4px}
+.act:disabled{color:var(--dim);cursor:default}
+.row.dragging{opacity:.4}
+.row.dropat{box-shadow:inset 0 2px 0 var(--iris)}
+#keptRows .row{cursor:grab}
 
 /* details: what the ranking sees, plus the less used settings */
 .details{display:grid;grid-template-columns:minmax(150px,200px) 1fr;gap:14px 24px;margin:8px 0 0;padding:16px 6px;font-size:14px;line-height:1.55}
 .details dt{color:var(--muted)}
 .details dd{margin:0;color:var(--body)}
 .details dd.moss{color:var(--moss)}
+.keyed{list-style:none;margin:0;padding:0;columns:2 260px;column-gap:24px}
+.keyed li{break-inside:avoid;overflow-wrap:anywhere}
+.keyed .km{font:400 13px var(--mono);color:var(--muted);margin-right:8px}
 .details .range{display:flex;align-items:center;gap:12px;max-width:420px;color:var(--muted)}
 .details button{color:var(--iris)}
 .details button:hover{color:var(--ink)}
@@ -222,15 +237,23 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
             <label class="check" id="lyrCheck"><input type="checkbox" id="lyrOn" checked> lyrics</label>
             <label class="depth" id="lyrWrap">less <input type="range" id="lyrW" min="5" max="100" value="40" aria-label="how much lyrics count"> more</label>
             <span class="readout" id="lyrOut"></span>
-            <button id="resort" hidden>re-sort by lyrics</button>
+            <button id="resort" hidden>update the order</button>
           </div>
           <label class="about">lyrics about <input type="text" id="kw" placeholder="your own words, like rain, neon, machines" spellcheck="false" aria-label="words the lyrics should mention"></label>
+          <div class="crow sorts" role="group" aria-label="order the songs by">order by
+            <button class="tab" data-sort="fit" aria-pressed="true">best fit</button>
+            <button class="tab" data-sort="mix" aria-pressed="false" disabled>mixes with yours</button>
+            <button class="tab" data-sort="tempo" aria-pressed="false">tempo</button>
+            <button class="tab" data-sort="key" aria-pressed="false">key</button>
+            <span class="readout" id="sortOut"></span>
+          </div>
         </div>
         <div id="rows"></div>
         <button class="go more" id="more" hidden>more</button>
       </div>
       <div id="keptView" hidden>
-        <div class="keptbar"><button id="copylist">copy list</button><button id="spsave">save to spotify</button><button id="spadd" hidden>add to this playlist</button><button id="ordermix">order for mixing</button><button class="x" id="clearkept">clear</button></div>
+        <div class="keptbar"><button id="copylist">copy list</button><button id="spsave">save to spotify</button><button id="spadd" hidden>add to this playlist</button><button class="x" id="clearkept">clear</button></div>
+        <div class="keptbar order"><span>order for a mix</span><button data-order="smooth" title="the fewest key and tempo jumps overall">smoothest</button><button data-order="up" title="tempo climbs, keys stay close">build up</button><button data-order="down" title="tempo falls, keys stay close">wind down</button><span class="x" id="setsum"></span></div>
         <p class="keptmsg" id="keptmsg" hidden></p>
         <div id="keptRows"></div>
       </div>
@@ -241,6 +264,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt>Lyrics found</dt><dd id="dCov"></dd>
         <dt>Keys</dt><dd id="dKeys">–</dd>
         <dt>Tempo</dt><dd id="dTempo">–</dd>
+        <dt>Your songs by key</dt><dd><ol class="keyed" id="dSongs"></ol></dd>
         <dt>Picks right now</dt><dd id="dTypical"></dd>
         <dt>Artists on the playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
         <dt>Spotify</dt><dd><span id="spstate"></span> <button id="splog" class="link"></button></dd>
@@ -263,9 +287,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 <audio id="audio" preload="none"></audio>
 
 <script type="module">
-import { parseSource, loadPlaylist, makeClient, gather, rank, pickTrack, lookupTrack, trackKey } from './engine.js';
+import { parseSource, loadPlaylist, makeClient, gather, rank, pickTrack, lookupTrack, trackKey, songReach, aimListeners, deepen } from './engine.js';
 import { makeLyrics, playlistThemes, themeMatch, parseWords, wordHits } from './themes.js';
-import { features, mixes, label, distance } from './mix.js';
+import { features, featureBatcher, mixes, keysMix, tempoMix, label, distance } from './mix.js';
 
 const $ = s => document.querySelector(s);
 import { get, api, mode } from './net.js';
@@ -309,20 +333,22 @@ let plFeat = []; // the playlist's own songs with key and tempo
 let model = null, rows = [], shown = 0;
 let keep = new Map(), nope = new Set(); // keep: artist key -> {artist,title}
 const PAGE = 25;
+let sortBy = 'fit'; // best fit, or by how it mixes: mix / tempo / key
 const lyricsOn = () => $('#lyrOn').checked && lyrProfile?.count >= 4;
 const storeKey = () => 'deepcut:' + model.playlist.id;
-const save = () => { if (model) localStorage.setItem(storeKey(), JSON.stringify({ keep: [...keep], nope: [...nope], niche: +$('#niche').value, lyrOn: $('#lyrOn').checked, lyrW: +$('#lyrW').value, newOnly: $('#newonly').checked, words: $('#kw').value })) };
+const save = () => { if (model) localStorage.setItem(storeKey(), JSON.stringify({ keep: [...keep], nope: [...nope], niche: +$('#niche').value, lyrOn: $('#lyrOn').checked, lyrW: +$('#lyrW').value, newOnly: $('#newonly').checked, words: $('#kw').value, sortBy })) };
 function restore() {
-  keep = new Map(); nope = new Set(); $('#kw').value = ''; terms = [];
+  keep = new Map(); nope = new Set(); $('#kw').value = ''; terms = []; sortBy = 'fit';
   try {
     const s = JSON.parse(localStorage.getItem(storeKey()) || 'null');
     if (s) {
-      keep = new Map(s.keep); nope = new Set(s.nope); $('#niche').value = s.niche ?? 50; $('#newonly').checked = s.newOnly ?? true;
+      // keys used to keep spaces; they don't any more
+      keep = new Map(s.keep.map(([k, v]) => [k.replace(/ /g, ''), v])); nope = new Set(s.nope.map(k => k.replace(/ /g, ''))); $('#niche').value = s.niche ?? 50; $('#newonly').checked = s.newOnly ?? true;
       $('#lyrOn').checked = s.lyrOn ?? (s.lyr == null ? true : s.lyr > 0); $('#lyrW').value = s.lyrW ?? (s.lyr > 0 ? s.lyr : 40);
-      $('#kw').value = s.words || ''; terms = parseWords(s.words);
+      $('#kw').value = s.words || ''; terms = parseWords(s.words); sortBy = s.sortBy || 'fit';
     }
   } catch { }
-  paintSliders();
+  paintSliders(); paintSorts();
 }
 
 /* ---------- the start form ---------- */
@@ -412,7 +438,7 @@ $('#form').onsubmit = async e => {
       $('#newonly').checked = false;
       if (pl.loose.length) { $('#kw').value = [...new Set([...parseWords($('#kw').value).map(t => t.raw), ...pl.loose])].join(', '); terms = parseWords($('#kw').value) }
     }
-    showView('picks'); rerank(true);
+    showView('picks'); rerankWithThemes(true); maybeDeepen();
     loadKeys(pl).catch(() => { });
     prog(null); status('');
     // lyrics read in the background, so a new dig can start any time
@@ -450,17 +476,27 @@ async function loadKeys(pl) {
   const idOf = t => t.isrc || (t.uri || '').split(':')[2];
   const got = await features(client, pl.tracks.map(idOf).filter(Boolean));
   if (model?.playlist !== pl) return;
-  plFeat = pl.tracks.map(t => ({ title: t.title, ...got.get(idOf(t)) })).filter(f => f.cam || f.bpm);
+  // songs with no id (a list built from words) go through deezer, like the picks do
+  const bare = pl.tracks.filter(t => !idOf(t)).slice(0, 60);
+  const viaDz = new Map(await Promise.all(bare.map(async t => [t, await featFor(t.artists[0], t.title)])));
+  if (model?.playlist !== pl) return;
+  plFeat = pl.tracks.map(t => ({ title: t.title, ...(got.get(idOf(t)) || viaDz.get(t)) })).filter(f => f.cam || f.bpm);
   paintKeys();
   for (const el of document.querySelectorAll('#rows .row')) el.refresh?.();
+  if (sortBy === 'mix') rerank();
 }
 function paintKeys() {
   const n = new Map(); for (const f of plFeat) if (f.cam) n.set(f.cam.code, (n.get(f.cam.code) || 0) + 1);
   const top = [...n].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, c]) => `${k} (${c})`);
   $('#dKeys').textContent = top.length ? `${top.join(', ')}. Found for ${plFeat.length} of ${model?.playlist.tracks.length ?? '?'} songs.` : '–';
   const b = plFeat.map(f => f.bpm).filter(Boolean).sort((x, y) => x - y);
+  paintSorts();
+  // the playlist's songs in wheel order, to see what a pick would sit next to
+  const kv = f => f.cam ? f.cam.n * 2 + (f.cam.l === 'B') + (f.bpm || 0) / 1000 : 99;
+  $('#dSongs').innerHTML = [...plFeat].sort((x, y) => kv(x) - kv(y)).map(f => `<li><span class="km">${esc([f.cam?.code, f.bpm].filter(Boolean).join(' · '))}</span>${esc(f.title)}</li>`).join('') || '<li>–</li>';
   $('#dTempo').textContent = b.length ? `Mostly ${b[b.length >> 2]}–${b[(b.length * 3) >> 2]} BPM, middle ${b[b.length >> 1]}.` : '–';
 }
+let fb = null; const featureOf = id => (fb ??= featureBatcher(client))(id);
 const feats = new Map(); // "artist\0title" -> promise of {cam, bpm, spotify}
 function featFor(artist, title) {
   const k = artist + '\0' + title;
@@ -468,7 +504,7 @@ function featFor(artist, title) {
     const info = await lookup(artist, title);
     if (!info?.deezerId) return null;
     const t = await client.dz('track/' + info.deezerId);
-    const f = t?.isrc ? (await features(client, [t.isrc])).get(t.isrc) : null;
+    const f = t?.isrc ? await featureOf(t.isrc) : null;
     return f || (t?.bpm > 0 ? { bpm: Math.round(t.bpm) } : null);
   })().catch(() => null));
   const p = feats.get(k);
@@ -525,16 +561,32 @@ async function themeFor(c) {
 }
 // deezer's spelling of a song, for lyric sites that spell it that way
 const altOf = (artist, title) => lookup(artist, title).then(i => i?.artistName ? { artist: i.artistName, title: i.titleName } : null, () => null);
+// toward obscure, look one step further out for smaller artists (once per dig)
+async function maybeDeepen() {
+  const m = model;
+  if (!m || m.deep || +$('#niche').value < 60) return;
+  status('Looking further out for smaller artists.');
+  await deepen(m, client).catch(() => { });
+  if (model !== m) return;
+  status(''); rerankWithThemes();
+}
+const ensureReach = list => Promise.all(list.map(r => pickTrack(model, r.c, client, opts()).then(() => songReach(client, r.c)).catch(() => { })));
 const ensureThemes = list => Promise.all(list.map(r => themeFor(r.c).catch(() => { })));
 // after a change that alters picks: rank, then read any new picks' lyrics and rank again
 let themeRun = 0;
 async function rerankWithThemes(reset) {
   rerank(reset); $('#resort').hidden = true;
-  if (!wantLyrics()) return;
+  if (!model) return;
   const t0 = Date.now(), run = ++themeRun, before = rows.slice(0, shown).map(r => r.c.key).join();
-  await ensureThemes(rows.slice(0, Math.max(terms.length ? 50 : 30, shown)));
-  if (run !== themeRun) return;
-  if (rank(model, opts()).slice(0, shown).map(r => r.c.key).join() !== before) {
+  // how well known each pick's song really is, and its lyrics if they count.
+  // a second round covers picks that moved up in the first
+  const n = Math.max(terms.length ? 50 : 35, shown);
+  for (let round = 0; round < 2; round++) {
+    const list = rank(model, opts()).slice(0, n);
+    await Promise.all([ensureReach(list), wantLyrics() ? ensureThemes(list) : null, sortBy !== 'fit' ? ensureFeats(list) : null]);
+    if (run !== themeRun) return;
+  }
+  if (ranked().slice(0, shown).map(r => r.c.key).join() !== before) {
     // a quick answer re-sorts on its own; a slow one waits for a click so the list doesn't move under you
     if (Date.now() - t0 < 6000 && $('#list').scrollTop < 40) rerank();
     else $('#resort').hidden = false;
@@ -557,22 +609,34 @@ $('#resort').onclick = () => { $('#resort').hidden = true; rerank(); $('#list').
 const opts = () => ({ niche: +$('#niche').value / 100, keep: new Set(keep.keys()), nope, newOnly: $('#newonly').checked, lyrics: lyricsOn() ? +$('#lyrW').value / 100 : 0, themeOf, wordsOf });
 function rerank(reset) {
   if (!model) return;
-  rows = rank(model, opts());
   if (reset) shown = PAGE;
+  rows = ranked();
   render(); save();
 }
 function render() {
   const box = $('#rows'); box.innerHTML = '';
   const list = rows.slice(0, shown);
   if (!list.length) box.innerHTML = '<div class="empty"><i>nothing came back</i><p>Last.fm may not know these artists well, or the Last.fm key has stopped working. Try a longer playlist, or change the key under details.</p></div>';
-  for (const r of list) box.appendChild(row(r));
+  let g = null;
+  for (const r of list) {
+    const ng = groupOf(r);
+    if (ng !== g && GROUPS[ng]) { const h = document.createElement('p'); h.className = 'group'; h.textContent = GROUPS[ng]; box.appendChild(h) }
+    g = ng; box.appendChild(row(r));
+  }
   $('#more').hidden = shown >= rows.length;
   const l = list.map(r => r.listeners).sort((a, b) => a - b);
   $('#dTags').textContent = [...model.profile.keys()].slice(0, 12).join(', ') || '–';
   $('#dTypical').textContent = l.length ? `Around ${fmt(l[l.length >> 1])} listeners each.` : '–';
   keptTab(); paintSummary();
 }
-$('#more').onclick = () => { shown += PAGE; render() };
+$('#more').onclick = async () => {
+  shown += PAGE;
+  if (sortBy === 'fit') return render();
+  // the new ones get their keys first, so they land in the right place
+  const btn = $('#more'); btn.textContent = 'finding keys';
+  await ensureFeats(rank(model, opts()).slice(0, shown));
+  btn.textContent = 'more'; rerank();
+};
 
 const PLAY = '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M7 4.8v10.4L15.4 10z"/></svg>';
 const PAUSE = '<svg viewBox="0 0 20 20" fill="currentColor"><rect x="5.5" y="4.5" width="3" height="11" rx="1"/><rect x="11.5" y="4.5" width="3" height="11" rx="1"/></svg>';
@@ -682,6 +746,70 @@ function toggleKeep(c) {
   rerank();
 }
 
+/* ---------- order by key and tempo ---------- */
+// best fit is rank()'s order. the others re-sort the top of it (what's shown,
+// at least 50) by what each song's key and tempo are; the rest stays below
+const SORT_N = 50;
+const featOf = c => c.feat && c.feat.title === c.pick?.title ? c.feat : null;
+const mixGap = f => f ? Math.min(Infinity, ...plFeat.map(p => distance(f, p))) : Infinity;
+// mixing with yours needs your songs' keys; until they're in it stays best fit
+const sorting = () => sortBy !== 'fit' && (sortBy !== 'mix' || plFeat.length > 0);
+function groupOf(r) {
+  if (!sorting()) return null;
+  const f = featOf(r.c);
+  if (sortBy === 'mix') { const d = mixGap(f); return d <= 1 || (f && plFeat.some(p => mixes(f, p))) ? 'clean' : d <= 2.5 ? 'close' : d < Infinity ? 'jump' : 'none' }
+  return sortBy === 'tempo' ? (f?.bpm ? 'ok' : 'none') : (f?.cam ? 'ok' : 'none');
+}
+const GROUPS = { clean: 'Mix cleanly with a song on yours', close: 'Close enough to one of yours', jump: 'A jump from everything on yours', none: 'No key or tempo found for these' };
+const sortVal = {
+  mix: r => ({ clean: 0, close: 1, jump: 2, none: 3 })[groupOf(r)], // best fit first inside each group
+  tempo: r => featOf(r.c)?.bpm ?? Infinity,
+  key: r => { const f = featOf(r.c); return f?.cam ? f.cam.n * 2 + (f.cam.l === 'B') + (f.bpm || 0) / 1000 : Infinity },
+};
+function ranked() {
+  const list = rank(model, opts());
+  if (!sorting()) return list;
+  const n = Math.max(shown, SORT_N), v = sortVal[sortBy];
+  return [...list.slice(0, n).map((r, i) => [v(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]), ...list.slice(n)];
+}
+// each song's pick, then its key and tempo
+const ensureFeats = (list, tick) => Promise.all(list.map(async r => {
+  const c = r.c;
+  if (!featOf(c)) {
+    const pick = keep.get(c.key)?.title ? { title: keep.get(c.key).title } : await pickTrack(model, c, client, opts()).catch(() => null);
+    if (pick) { c.pick = c.pick || pick; const f = await featFor(c.name, c.pick.title); if (f) c.feat = { title: c.pick.title, ...f } }
+  }
+  tick?.();
+}));
+function paintSorts() {
+  for (const b of document.querySelectorAll('.sorts .tab')) b.setAttribute('aria-pressed', b.dataset.sort === sortBy);
+  const mix = $('.sorts [data-sort=mix]');
+  mix.disabled = !plFeat.length;
+  mix.title = plFeat.length ? '' : 'No keys found for your songs yet';
+}
+let sortRun = 0;
+async function setSort(s) {
+  sortBy = s; paintSorts(); save();
+  if (!model) return;
+  const run = ++sortRun;
+  if (s !== 'fit') {
+    const list = rank(model, opts()).slice(0, Math.max(shown, SORT_N));
+    const todo = list.filter(r => !featOf(r.c));
+    let done = list.length - todo.length;
+    const say = () => { if (run === sortRun) $('#sortOut').textContent = done < list.length ? `finding key and tempo, ${done} of ${list.length}` : '' };
+    say();
+    // a few slow lookups shouldn't hold up the rest: after 12s sort what's known,
+    // and offer to update the order when the stragglers come in
+    const all = ensureFeats(todo, () => { done++; say() });
+    const late = await Promise.race([all.then(() => false), new Promise(ok => setTimeout(ok, 12000, true))]);
+    if (run !== sortRun) return;
+    if (late) all.then(() => { if (run === sortRun) { $('#sortOut').textContent = ''; $('#resort').hidden = false } });
+  }
+  if (s === 'fit') $('#sortOut').textContent = '';
+  rerank(); $('#list').scrollTop = 0;
+}
+for (const b of document.querySelectorAll('.sorts .tab')) b.onclick = () => setSort(b.dataset.sort);
+
 /* ---------- views: picks, kept, details ---------- */
 let view = 'picks';
 function keptTab() {
@@ -700,51 +828,119 @@ $('#keptTab').onclick = () => showView(view === 'kept' ? 'picks' : 'kept');
 $('#detailsTab').onclick = () => showView(view === 'details' ? 'picks' : 'details');
 function renderKept() {
   paintSpotify();
-  const box = $('#keptRows'); box.innerHTML = '';
-  if (!keep.size) { box.innerHTML = '<div class="empty"><p>Nothing kept yet.</p></div>'; return }
+  const box = $('#keptRows'); box.innerHTML = ''; $('#setsum').textContent = '';
+  $('.keptbar.order').hidden = keep.size < 3;
+  if (!keep.size) { box.innerHTML = '<div class="empty"><p>Nothing kept yet. Press keep on a song and it lands here, ready to order for a mix or save to Spotify.</p></div>'; return }
   const list = [...keep], els = [];
-  for (const [key, k] of list) {
-    const el = document.createElement('div'); el.className = 'row'; els.push(el);
+  list.forEach(([key, k], i) => {
+    const el = document.createElement('div'); el.className = 'row'; el.draggable = true; el.dataset.key = key; els.push(el);
     el.innerHTML = `
       <div class="art"><img alt="" hidden><button class="play" aria-label="play preview" hidden>${PLAY}</button></div>
       <div class="info">
-        <h3>${esc(k.title || '?')} <span class="by">by ${esc(k.artist)}</span></h3>
+        <h3><span class="pos">${i + 1}</span> ${esc(k.title || '?')} <span class="by">by ${esc(k.artist)}</span></h3>
         <div class="why"></div>
-        <div class="acts"><button class="act rm">remove</button><button class="act lyr" aria-expanded="false">lyrics</button><span class="out"><a class="sp" href="#" hidden>spotify</a><a class="dz" href="#" hidden>deezer</a></span></div>
+        <div class="acts"><button class="act up" ${i ? '' : 'disabled'}>move up</button><button class="act down" ${i < list.length - 1 ? '' : 'disabled'}>move down</button><button class="act rm">remove</button><button class="act lyr" aria-expanded="false">lyrics</button><span class="out"><a class="sp" href="#" hidden>spotify</a><a class="dz" href="#" hidden>deezer</a></span></div>
       </div>`;
     el.querySelector('.rm').onclick = () => { keep.delete(key); save(); renderKept(); keptTab() };
+    el.querySelector('.up').onclick = () => moveKept(i, i - 1);
+    el.querySelector('.down').onclick = () => moveKept(i, i + 1);
     el.querySelector('.lyr').onclick = () => toggleWords(el, k.artist, k.title);
+    // drag a song to a new place in the set
+    el.ondragstart = e => { e.dataTransfer.setData('text/plain', String(i)); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging') };
+    el.ondragend = () => el.classList.remove('dragging');
+    el.ondragover = e => { e.preventDefault(); el.classList.add('dropat') };
+    el.ondragleave = () => el.classList.remove('dropat');
+    el.ondrop = e => { e.preventDefault(); const from = +e.dataTransfer.getData('text/plain'); if (from !== i) moveKept(from, i) };
     box.appendChild(el);
     lookup(k.artist, k.title).then(info => wireLinks(el, info));
-  }
+  });
   // each song's key, then how it runs into the next one in this order
-  Promise.all(list.map(([, k]) => featFor(k.artist, k.title))).then(fs => fs.forEach((f, i) => {
-    const el = els[i]; if (!el.isConnected) return;
-    const lines = [];
-    if (f) { lines.push(mixLine(f)); if (f.spotify) el.querySelector('.sp').href = f.spotify }
-    const nf = fs[i + 1], next = list[i + 1]?.[1];
-    if (f && nf && next) {
-      const d = distance(f, nf);
-      lines.push(`Into <em>${esc(next.title)}</em>: ${d <= 1 ? 'mixes cleanly' : d <= 2.5 ? 'close enough' : d < Infinity ? 'a jump' : 'unknown'} (${label(nf)}).`);
-    }
-    el.querySelector('.why').innerHTML = lines.map(l => `<span class="ln">${l}</span>`).join('');
-  }));
+  Promise.all(list.map(([, k]) => featFor(k.artist, k.title))).then(fs => {
+    if (!els[0]?.isConnected) return;
+    let clean = 0, known = 0;
+    fs.forEach((f, i) => {
+      const el = els[i], lines = [];
+      if (f) { lines.push(mixLine(f)); if (f.spotify) el.querySelector('.sp').href = f.spotify }
+      const nf = fs[i + 1], next = list[i + 1]?.[1];
+      if (next) {
+        const d = f && nf ? distance(f, nf) : Infinity;
+        if (d < Infinity) { known++; if (d <= 1 || mixes(f, nf)) clean++ }
+        lines.push(`Into <em>${esc(next.title)}</em>: ${d < Infinity ? `${verdict(f, nf, d)}, ${change(f, nf)}.` : 'no key to go on.'}`);
+      }
+      el.querySelector('.why').innerHTML = lines.map(l => `<span class="ln">${l}</span>`).join('');
+    });
+    const gaps = list.length - 1;
+    $('#setsum').textContent = gaps < 1 ? '' : `${clean} of ${gaps} transitions mix cleanly` + (known < gaps ? `, ${gaps - known} with no key to go on.` : '.');
+  });
 }
-// put the kept songs in an order where each runs into the next: start from the
-// first one kept, then always go to the closest one left. songs with no key go last
-$('#ordermix').onclick = async e => {
-  const btn = e.currentTarget; btn.textContent = 'ordering';
-  const list = [...keep], fs = await Promise.all(list.map(([, k]) => featFor(k.artist, k.title)));
-  const known = list.map((x, i) => [x, fs[i]]).filter(x => x[1]?.cam && x[1]?.bpm), rest = list.filter((x, i) => !(fs[i]?.cam && fs[i]?.bpm));
-  const out = known.length ? [known.shift()] : [];
-  while (known.length) {
-    const last = out.at(-1)[1];
-    let bi = 0; known.forEach((x, i) => { if (distance(last, x[1]) < distance(last, known[bi][1])) bi = i });
-    out.push(known.splice(bi, 1)[0]);
+// what a transition is like, and if it's rough, which part
+function verdict(a, b, d) {
+  const k = keysMix(a.cam, b.cam), t = tempoMix(a.bpm, b.bpm);
+  if (d <= 1 || (k && t)) return 'mixes cleanly';
+  return k && !t ? 'keys mix, tempo jumps' : t && !k ? 'tempo fits, key jumps' : d <= 2.5 ? 'close enough' : 'key and tempo both jump';
+}
+// "8A to 9A, 122 to 126 BPM"
+const change = (a, b) => [a.cam.code === b.cam.code ? `both ${a.cam.code}` : `${a.cam.code} to ${b.cam.code}`, a.bpm === b.bpm ? `both ${a.bpm} BPM` : `${a.bpm} to ${b.bpm} BPM`].join(', ');
+function moveKept(from, to) {
+  const list = [...keep]; if (to < 0 || to >= list.length) return;
+  list.splice(to, 0, list.splice(from, 1)[0]);
+  keep = new Map(list); save(); renderKept();
+}
+
+// put the kept songs in an order for mixing. songs with no key or tempo go last
+//   smooth: the order with the fewest jumps overall (each start tried, then
+//     swapped around while that makes it shorter)
+//   up / down: tempo climbs (or falls), still choosing close keys along the way
+const sum = (o, cost) => o.reduce((t, x, i) => i ? t + cost(o[i - 1][1], x[1]) : 0, 0);
+function greedy(items, first, cost) {
+  const left = items.slice(), out = [left.splice(first, 1)[0]];
+  while (left.length) {
+    const last = out.at(-1)[1]; let bi = 0;
+    left.forEach((x, i) => { if (cost(last, x[1]) < cost(last, left[bi][1])) bi = i });
+    out.push(left.splice(bi, 1)[0]);
   }
-  keep = new Map([...out.map(x => x[0]), ...rest]); save(); renderKept();
-  btn.textContent = 'order for mixing';
-};
+  return out;
+}
+function smoothest(items) {
+  let best = null, bestT = Infinity;
+  for (let s = 0; s < items.length; s++) { const o = greedy(items, s, distance), t = sum(o, distance); if (t < bestT) { best = o; bestT = t } }
+  // 2-opt: flip any stretch that makes the whole set shorter
+  for (let again = true, n = 0; again && n < 50; n++) {
+    again = false;
+    for (let i = 1; i < best.length - 1; i++) for (let j = i + 1; j < best.length; j++) {
+      const o = [...best.slice(0, i), ...best.slice(i, j + 1).reverse(), ...best.slice(j + 1)];
+      if (sum(o, distance) < bestT - 1e-9) { best = o; bestT = sum(o, distance); again = true }
+    }
+  }
+  return best;
+}
+// tempo only goes one way: the next song comes from the slowest (or fastest)
+// few left, within 4% of each other, and of those the closest key
+function climb(items, dir) {
+  const left = items.slice(), out = [];
+  while (left.length) {
+    const edge = dir > 0 ? Math.min(...left.map(x => x[1].bpm)) : Math.max(...left.map(x => x[1].bpm));
+    const near = left.filter(x => dir > 0 ? x[1].bpm <= edge * 1.04 : x[1].bpm >= edge / 1.04), last = out.at(-1)?.[1];
+    const pick = last ? near.reduce((b, x) => distance(last, x[1]) < distance(last, b[1]) ? x : b) : near.find(x => x[1].bpm === edge);
+    out.push(left.splice(left.indexOf(pick), 1)[0]);
+  }
+  return out;
+}
+async function orderKept(how, btn) {
+  const was = btn.textContent; btn.textContent = 'ordering';
+  const list = [...keep], fs = await Promise.all(list.map(([, k]) => featFor(k.artist, k.title)));
+  const items = list.map((x, i) => [x, fs[i]]), known = items.filter(x => x[1]?.cam && x[1]?.bpm), rest = items.filter(x => !(x[1]?.cam && x[1]?.bpm));
+  let out = [];
+  if (known.length) {
+    if (how === 'smooth') out = smoothest(known);
+    else out = climb(known, how === 'up' ? 1 : -1);
+  }
+  keep = new Map([...out, ...rest].map(x => x[0])); save(); renderKept();
+  btn.textContent = was;
+  $('#keptmsg').hidden = !rest.length;
+  if (rest.length) $('#keptmsg').textContent = `${rest.length === 1 ? 'One song has' : rest.length + ' songs have'} no key or tempo, so ${rest.length === 1 ? 'it goes' : 'they go'} at the end.`;
+}
+for (const b of document.querySelectorAll('[data-order]')) b.onclick = () => orderKept(b.dataset.order, b);
 const copy = async (btn, text) => {
   try { await navigator.clipboard.writeText(text); const was = btn.textContent; btn.textContent = 'copied'; setTimeout(() => btn.textContent = was, 1400) } catch (e) { oops(e) }
 };
@@ -791,7 +987,7 @@ function paintSliders() {
     : !on ? 'off' : `a close lyric match lifts a song up to ${lift.toFixed(1)}×`;
 }
 let slideT;
-$('#niche').addEventListener('input', () => { paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => { for (const c of model?.cands || []) if (!keep.has(c.key) && !c.tracks.size) c.pick = null; rerankWithThemes(true) }, 160) });
+$('#niche').addEventListener('input', () => { paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => { for (const c of model?.cands || []) if (!keep.has(c.key)) c.pick = null; rerankWithThemes(true); maybeDeepen() }, 160) });
 $('#lyrW').addEventListener('input', () => { paintSliders(); clearTimeout(slideT); slideT = setTimeout(() => rerank(), 160) });
 $('#newonly').onchange = () => rerankWithThemes(true);
 
