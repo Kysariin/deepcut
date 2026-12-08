@@ -4,7 +4,7 @@
 
 import { SPOTIFY_CLIENT_ID } from './config.js';
 import { mode } from './net.js';
-import { norm } from './engine.js';
+import { sameArtist, sameTitle } from './engine.js';
 
 const AUTH = 'https://accounts.spotify.com/authorize', TOKEN = 'https://accounts.spotify.com/api/token', API = 'https://api.spotify.com/v1/';
 const SCOPES = 'playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private';
@@ -115,9 +115,10 @@ export async function loadSpotify(src) {
 async function findUri(s) {
   const id = (s.spotify || '').match(/open\.spotify\.com\/track\/([A-Za-z0-9]+)/)?.[1];
   if (id) return 'spotify:track:' + id;
-  const d = await sp('search?' + new URLSearchParams({ q: `track:"${s.title}" artist:"${s.artist}"`, type: 'track', limit: '10' })).catch(() => null);
+  let d = await sp('search?' + new URLSearchParams({ q: `track:"${s.title}" artist:"${s.artist}"`, type: 'track', limit: '10' })).catch(() => null);
+  if (!d?.tracks?.items?.length) d = await sp('search?' + new URLSearchParams({ q: `${s.artist} ${s.title}`, type: 'track', limit: '10' })).catch(() => null);
   const hits = d?.tracks?.items || [];
-  const hit = hits.find(t => t.artists?.some(a => norm(a.name) === norm(s.artist))) || null;
+  const hit = hits.find(t => t.artists?.some(a => sameArtist(a.name, s.artist)) && sameTitle(t.name, s.title)) || hits.find(t => t.artists?.some(a => sameArtist(a.name, s.artist))) || null;
   return hit?.uri || null;
 }
 

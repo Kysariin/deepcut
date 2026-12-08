@@ -520,9 +520,11 @@ async function themeFor(c) {
   if (!wantLyrics()) return;
   const pick = await pickTrack(model, c, client, opts()).catch(() => null);
   if (!pick || (c.lyr && c.lyr.title === pick.title && !c.lyr.unknown)) return;
-  const l = await lyrics(c.name, pick.title);
+  const l = await lyrics(c.name, pick.title, await altOf(c.name, pick.title));
   c.lyr = { title: pick.title, unknown: !l, text: l?.text || '', instrumental: !!l?.instrumental, match: l?.text && lyrProfile?.count >= 4 ? themeMatch(lyrProfile, l.text) : null };
 }
+// deezer's spelling of a song, for lyric sites that spell it that way
+const altOf = (artist, title) => lookup(artist, title).then(i => i?.artistName ? { artist: i.artistName, title: i.titleName } : null, () => null);
 const ensureThemes = list => Promise.all(list.map(r => themeFor(r.c).catch(() => { })));
 // after a change that alters picks: rank, then read any new picks' lyrics and rank again
 let themeRun = 0;
@@ -666,7 +668,7 @@ async function toggleWords(el, artist, title) {
   btn.setAttribute('aria-expanded', 'true');
   const box = document.createElement('div'); box.className = 'words'; box.textContent = 'Reading lyrics.';
   el.querySelector('.info').appendChild(box);
-  const l = await lyrics(artist, title);
+  const l = await lyrics(artist, title, await altOf(artist, title));
   if (!box.isConnected) return;
   box.textContent = l?.text ? l.text.trim() : l?.instrumental ? 'Instrumental, according to lrclib.' : l ? 'No lyrics found on lrclib or lyrics.ovh.' : "The lyrics sites didn't answer. Try again in a minute.";
   const src = document.createElement('span'); src.className = 'src';

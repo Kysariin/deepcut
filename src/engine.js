@@ -7,6 +7,14 @@ const DZ = 'https://api.deezer.com/';
 
 /* ---------- names ---------- */
 
+// services spell names differently ("POiSON GiRLFRiEND" vs "POiSON GiRL FRiEND",
+// "Front 242" vs "Front242", "Artist feat. Someone"), so compare without spaces,
+// and let a long enough name match inside the other
+const squash = s => norm(s).replace(/ /g, '');
+const close = (x, y) => !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 5 && (x.includes(y) || y.includes(x))));
+export const sameArtist = (a, b) => close(squash(a), squash(b));
+export const sameTitle = (a, b) => close(normTitle(a).replace(/ /g, ''), normTitle(b).replace(/ /g, ''));
+
 export const norm = s => (s || '')
   .normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .toLowerCase()
@@ -188,7 +196,7 @@ export async function gather(pl, client, onProgress = () => {}) {
       tick(s.name);
     }));
     jobs.push(dz('search/artist', { q: s.name, limit: '3' }).then(async d => {
-      const hit = arr(d?.data).find(a => norm(a.name) === norm(s.name));
+      const hit = arr(d?.data).find(a => sameArtist(a.name, s.name));
       if (hit) {
         const r = await dz(`artist/${hit.id}/related`, { limit: '25' });
         arr(r?.data).forEach((a, i, all) => {
@@ -322,17 +330,38 @@ export async function pickTrack(model, c, client, { niche = 0.5 } = {}) {
 
 // 30 second preview, cover and links, from deezer
 export async function lookupTrack(client, artist, title) {
+  // last.fm often writes japanese, korean, cyrillic... names in their own script
+  // (杏里) where deezer has them romanised (Anri). deezer's artist search
+  // knows both, so ask it for its spelling first
+  const script = s => /[^\u0000-ɏ\s]/.test(s);
+  const names = [artist];
+  if (script(artist)) {
+    // deezer sometimes lists both spellings as separate artists, so take its top two
+    const a = await client.dz('search/artist', { q: artist, limit: '2' });
+    for (const x of arr(a?.data)) if (x.name && !names.some(n => sameArtist(n, x.name))) names.push(x.name);
+  }
+  const isArtist = x => names.some(n => sameArtist(x.artist?.name, n));
+  // the right artist and the right song. a title in another script can't be
+  // compared, so there the artist alone has to do (deezer ranks the song first)
+  const best = list => list.find(x => isArtist(x) && sameTitle(x.title, title)) || (script(title) ? list.find(isArtist) : undefined);
   const strict = await client.dz('search', { q: `artist:"${artist}" track:"${title}"`, limit: '3' });
-  let hit = arr(strict?.data).find(x => norm(x.artist?.name) === norm(artist));
+  let hit = best(arr(strict?.data));
+  for (const n of names) {
+    if (hit) break;
+    const loose = await client.dz('search', { q: `${n} ${title}`, limit: '10' });
+    hit = best(arr(loose?.data));
+  }
   if (!hit) {
-    const loose = await client.dz('search', { q: `${artist} ${title}`, limit: '5' });
-    hit = arr(loose?.data).find(x => norm(x.artist?.name) === norm(artist));
+    // last try: the song title alone, kept only if the artist still looks the same
+    const byTitle = await client.dz('search', { q: `track:"${normTitle(title)}"`, limit: '25' });
+    hit = arr(byTitle?.data).find(x => isArtist(x) && sameTitle(x.title, title));
   }
   return {
     preview: hit?.preview || '',
     cover: hit?.album?.cover_medium || '',
     deezer: hit?.link || '',
     deezerId: hit?.id || null,
+    artistName: hit?.artist?.name || '', titleName: hit?.title || '',
     spotify: 'https://open.spotify.com/search/' + encodeURIComponent(`${artist} ${title}`),
   };
 }

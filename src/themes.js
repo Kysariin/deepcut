@@ -3,7 +3,7 @@
 // ("machines", "the body", "sin and faith"...) and plain word weights. a pick's
 // theme score is how close those are to the playlist's average.
 
-import { norm } from './engine.js';
+import { norm, sameArtist, sameTitle } from './engine.js';
 
 const LRC = 'https://lrclib.net/api/search?';
 
@@ -97,24 +97,34 @@ export function makeLyrics(get, store = globalThis.localStorage) {
   };
   const load = k => { try { return JSON.parse(store?.getItem('deepcut:lyr:' + k) || 'null') } catch { return null } };
   const keep = (k, v) => { try { store?.setItem('deepcut:lyr:' + k, JSON.stringify(v)) } catch { } };
-  return (artist, title) => {
+  // alt: another spelling of the artist and title (deezer's), tried when these miss
+  return (artist, title, alt) => {
     const k = norm(artist) + '|' + norm(title);
     if (!cache.has(k)) {
       const saved = load(k);
-      // older saves of "none" were lrclib only, so those still get a lyrics.ovh try
-      cache.set(k, saved && !(saved.none && !saved.both) ? Promise.resolve(saved) : (async () => {
-        let v = saved;
+      // a saved "none" from before the looser name matching gets one more full try
+      cache.set(k, saved && !(saved.none && saved.v !== 2) ? Promise.resolve(saved) : (async () => {
+        let v = saved?.none ? null : saved;
         if (!v) {
           const d = await ask(LRC + new URLSearchParams({ artist_name: artist, track_name: title }));
           if (!Array.isArray(d)) { cache.delete(k); return null } // try again next time
-          const mine = d.filter(x => norm(x.artistName) === norm(artist) || norm(x.artistName).includes(norm(artist)));
-          const hit = mine.find(x => x.plainLyrics) || mine.find(x => x.instrumental);
+          let mine = d.filter(x => sameArtist(x.artistName, artist));
+          let hit = mine.find(x => x.plainLyrics) || mine.find(x => x.instrumental);
+          if (!hit) {
+            // lrclib matches names exactly; a free-text search finds other spellings
+            for (const [a, t] of [[artist, title], ...(alt?.artist ? [[alt.artist, alt.title || title]] : [])]) {
+              const q = await ask(LRC + new URLSearchParams({ q: `${a} ${t}` }));
+              mine = (Array.isArray(q) ? q : []).filter(x => sameArtist(x.artistName, a) && sameTitle(x.trackName, t));
+              hit = mine.find(x => x.plainLyrics) || mine.find(x => x.instrumental);
+              if (hit) break;
+            }
+          }
           v = !hit ? { none: true } : hit.instrumental ? { instrumental: true } : { text: hit.plainLyrics.slice(0, 4000), src: 'lrclib' };
         }
         if (v.none) {
           const o = await ovh(artist, title);
           if (o === null) { cache.delete(k); return v } // lyrics.ovh didn't answer: ask again next time
-          v = o ? { text: o.slice(0, 4000), src: 'lyrics.ovh' } : { none: true, both: true };
+          v = o ? { text: o.slice(0, 4000), src: 'lyrics.ovh' } : { none: true, v: 2 };
         }
         keep(k, v); return v;
       })());
