@@ -29,8 +29,14 @@ a{color:inherit;text-decoration:none}
 .bar{display:flex;align-items:center;gap:10px;padding:12px 10px 10px 20px;flex:none}
 .bar h1{margin:0;font:italic 300 32px/1 var(--serif);color:var(--ink);letter-spacing:-.01em}
 .grow{flex:1;align-self:stretch}
-#newpl{font-size:14px;color:var(--iris);padding:0 10px}
-#newpl:hover{color:var(--ink)}
+/* the sections, in the title bar */
+.nav{display:flex;align-items:baseline;gap:4px 20px;margin-left:30px;font-size:14px;flex-wrap:wrap}
+.nav button{color:var(--muted);padding:3px 0 4px;border-bottom:1px solid transparent;white-space:nowrap}
+.nav button:hover{color:var(--ink)}
+.nav button[aria-current=page]{color:var(--ink);border-bottom-color:var(--iris)}
+.nav button:disabled{color:var(--dim);opacity:.6;cursor:default}
+.nav .c{font:400 12px var(--mono);color:var(--iris);margin-left:5px}
+.nav .sep{width:1px;align-self:stretch;background:var(--rule);margin:4px 0}
 .ib{width:32px;height:32px;display:grid;place-items:center;color:var(--dim);flex:none}
 .ib svg{width:16px;height:16px}
 .ib:hover{background:var(--panel);color:var(--ink)}
@@ -178,6 +184,22 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .tries b{font-weight:400;color:var(--ink);font-size:15px}
 .tries span{font-size:13px;color:var(--muted)}
 #hello{max-width:560px;padding-top:36px}
+.tries .meta{font-size:13px;color:var(--muted)}
+.page{max-width:720px;padding:8px 20px 40px}
+.page h2{margin:6px 0 4px;font:300 27px/1.1 var(--serif);color:var(--ink)}
+.page>p{margin:0 0 14px;font-size:14px;color:var(--muted)}
+.recent{list-style:none;margin:0;padding:0}
+.recent li{display:flex;align-items:center;gap:14px;padding:10px 6px;border-top:1px solid var(--soft)}
+.recent li:first-child{border-top:0}
+.recent li:hover{background:var(--panel)}
+.recent .open{flex:1;display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:1px}
+.recent .open b{font-weight:400;color:var(--ink);font-size:15px}
+.recent .open span{font-size:13px;color:var(--muted)}
+.recent img,.recent .ph{width:40px;height:40px;object-fit:cover;flex:none;border:1px solid var(--rule)}
+.recent .ph{background:var(--panel)}
+.recent .x{font-size:13px;color:var(--dim)}
+.recent .x:hover{color:var(--ink)}
+.recent .now{font-size:13px;color:var(--iris)}
 .keyform{display:flex;gap:8px;width:100%;max-width:380px;margin-top:6px}
 .keyform input{flex:1;min-height:34px;border:0;border-bottom:1px solid var(--deep);background:transparent;outline:0;font-size:14px;color:var(--ink);user-select:text;text-align:center}
 .link{color:var(--iris)}
@@ -188,8 +210,17 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 <div class="app">
   <header class="bar" data-tauri-drag-region>
     <h1 data-tauri-drag-region>deepcut</h1>
+    <nav class="nav" aria-label="sections">
+      <button data-go="new">new</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button data-go="picks" disabled>picks</button>
+      <button data-go="kept" disabled>kept<span class="c" id="keptN" hidden></span></button>
+      <button data-go="playlist" disabled>playlist</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button data-go="recent">recent</button>
+      <button data-go="settings">settings</button>
+    </nav>
     <span class="grow" data-tauri-drag-region></span>
-    <button id="newpl" hidden>new playlist</button>
     <button class="ib" id="wmin" title="minimise" aria-label="minimise"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3.5 8h9"/></svg></button>
     <button class="ib" id="wmax" title="maximise" aria-label="maximise"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="3.5" y="3.5" width="9" height="9" rx="2"/></svg></button>
     <button class="ib" id="wclose" title="close" aria-label="close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
@@ -224,8 +255,6 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
           <div class="pltop"><h2 id="plname"></h2><span class="n" id="plcount"></span></div>
           <p class="sum" id="plsum"></p>
         </div>
-        <button class="tab" id="keptTab" aria-pressed="false" hidden></button>
-        <button class="tab" id="detailsTab" aria-pressed="false">details</button>
       </div>
       <div id="picksView">
         <div class="controls">
@@ -267,13 +296,26 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt>Your songs by key</dt><dd><ol class="keyed" id="dSongs"></ol></dd>
         <dt>Picks right now</dt><dd id="dTypical"></dd>
         <dt>Artists on the playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
-        <dt>Spotify</dt><dd><span id="spstate"></span> <button id="splog" class="link"></button></dd>
-        <dt>Last.fm key</dt><dd><button id="rekey">change</button></dd>
-        <dt>Sources</dt><dd>Track lists from Spotify and Deezer, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib and lyrics.ovh, key and tempo from ReccoBeats.</dd>
       </dl>
     </div>
+    <section class="page" id="recentView" hidden>
+      <h2>recent</h2>
+      <p>Playlists and vibes you've dug into. Your kept songs and slider settings are saved with each one.</p>
+      <ul class="recent" id="recentList"></ul>
+    </section>
+    <section class="page" id="settingsView" hidden>
+      <h2>settings</h2>
+      <dl class="details">
+        <dt>Spotify</dt><dd><span id="spstate"></span> <button id="splog" class="link"></button></dd>
+        <dt>Last.fm key</dt><dd><span id="keystate"></span> <button id="rekey">change</button></dd>
+        <dt>Saved answers</dt><dd>Answers from Last.fm, Deezer and ReccoBeats are kept for a few weeks so repeat digs are quick. <button id="clearcache">clear them</button></dd>
+        <dt>Recent list</dt><dd><button id="clearrecent">clear it</button></dd>
+        <dt>Sources</dt><dd>Track lists from Spotify and Deezer, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib and lyrics.ovh, key and tempo from ReccoBeats.</dd>
+      </dl>
+    </section>
     <div class="empty" id="hello">
       <i>find more songs for a playlist you're making, or start one from a genre or a vibe</i>
+      <div id="helloRecent" hidden><p>Pick up where you left off.</p><ul class="tries" id="helloRecentList"></ul></div>
       <p>Not sure where to start? Try one of these.</p>
       <ul class="tries" id="tries"></ul>
     </div>
@@ -293,6 +335,7 @@ import { features, featureBatcher, mixes, keysMix, tempoMix, label, distance } f
 
 const $ = s => document.querySelector(s);
 import { get, api, mode } from './net.js';
+import { cacheClear } from './cache.js';
 import * as spotify from './spotify.js';
 // this page is also where spotify's login window lands; that copy just hands the code back
 if (spotify.handleRedirect()) await new Promise(() => { });
@@ -318,11 +361,13 @@ let hasKey = false;
 async function checkKey() { try { hasKey = (await api.status()).has_key } catch { hasKey = false } if (!hasKey) showKey(true) }
 function showKey(on) {
   $('#needkey').hidden = !on;
-  if (on) { $('#hello').hidden = true; $('#loaded').hidden = true; $('#key').focus() }
-  else if (model) $('#loaded').hidden = false; else $('#hello').hidden = false;
+  if (on) { for (const id of ['#form', '#hello', '#loaded', '#recentView', '#settingsView']) $(id).hidden = true; $('#key').focus() }
+  else go(view);
 }
 $('#keyform').onsubmit = async e => { e.preventDefault(); try { hasKey = (await api.setKey($('#key').value)).has_key; $('#key').value = ''; if (hasKey) { showKey(false); client = makeClient(get); status('Key saved.') } } catch (err) { oops(err) } };
 $('#rekey').onclick = () => showKey(true);
+$('#clearcache').onclick = async e => { const b = e.currentTarget; await cacheClear(); b.textContent = 'cleared' };
+$('#clearrecent').onclick = e => { localStorage.removeItem('deepcut:recent'); e.currentTarget.textContent = 'cleared'; paintHelloRecent() };
 
 /* ---------- state ---------- */
 let client = makeClient(get);
@@ -401,7 +446,7 @@ const TRIES = [
   { b: 'post-punk, steered by Joy Division – Disorder', d: 'Add a song so the picks lean its way.', st: { mode: 'vibe', vibes: 'post-punk', songs: [['Joy Division', 'Disorder']] } },
   { b: 'dream pop, with lyrics about ocean, summer, dreams', d: 'Picks whose lyrics mention your words move up.', st: { mode: 'vibe', vibes: 'dream pop', lyr: 'ocean, summer, dreams' } },
   { b: 'shoegaze, deep cuts only', d: 'The known–obscure slider set far toward obscure.', st: { mode: 'vibe', vibes: 'shoegaze' }, niche: 90 },
-  { b: 'house, disco', d: 'Every pick shows its key and BPM. Keep a few, then use “order for mixing”.', st: { mode: 'vibe', vibes: 'house, disco' } },
+  { b: 'house, disco', d: 'Every pick shows its key and BPM. Sort picks by key or tempo, keep a few, then order them for a mix under kept.', st: { mode: 'vibe', vibes: 'house, disco' } },
 ];
 for (const t of TRIES) {
   const li = document.createElement('li');
@@ -422,7 +467,7 @@ $('#form').onsubmit = async e => {
     // on the web spotify's own api reads the playlist (yours only); the app and preview read the public page
     const pl = src.kind === 'spotify' && mode === 'web' ? await spotify.loadSpotify(src) : await loadPlaylist(src, get);
     localStorage.setItem('deepcut:start', JSON.stringify(st));
-    showPlaylist(pl);
+    showPlaylist(pl); remember(pl, st);
     status('Asking Last.fm and Deezer who sounds close.');
     model = await gather(pl, client, (f, label, phase) => {
       prog(phase === 2 ? 0.75 + f * 0.25 : 0.05 + f * 0.7);
@@ -438,7 +483,7 @@ $('#form').onsubmit = async e => {
       $('#newonly').checked = false;
       if (pl.loose.length) { $('#kw').value = [...new Set([...parseWords($('#kw').value).map(t => t.raw), ...pl.loose])].join(', '); terms = parseWords($('#kw').value) }
     }
-    showView('picks'); rerankWithThemes(true); maybeDeepen();
+    go('picks'); rerankWithThemes(true); maybeDeepen();
     loadKeys(pl).catch(() => { });
     prog(null); status('');
     // lyrics read in the background, so a new dig can start any time
@@ -448,7 +493,7 @@ $('#form').onsubmit = async e => {
 };
 
 function showPlaylist(pl) {
-  $('#hello').hidden = true; $('#needkey').hidden = true; $('#loaded').hidden = false; showField(false);
+  $('#needkey').hidden = true; go('picks');
   $('#cover').hidden = !pl.cover; if (pl.cover) $('#cover').src = pl.cover;
   $('#plname').textContent = pl.name;
   $('#plcount').textContent = `${pl.tracks.length} tracks`;
@@ -463,12 +508,7 @@ function paintSummary() {
   $('#plsum').textContent = (tags.length ? tags.join(', ') + '.' : '') + (ok ? ` lyrics about ${p.top.slice(0, 3).join(', ')}.` : '');
 }
 // the link field holds the top of the screen only until a playlist loads; "new playlist" brings it back
-function showField(on) {
-  $('#form').hidden = !on; $('#newpl').hidden = on;
-  if (on) (startMode === 'pl' ? $('#plLink') : $('#vibes')).focus();
-}
-$('#newpl').onclick = () => showField(true);
-$('#form').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#loaded').hidden) showField(false) });
+$('#form').addEventListener('keydown', e => { if (e.key === 'Escape' && model) go('picks') });
 
 /* ---------- key and tempo ---------- */
 // the playlist's songs by spotify id; picks go deezer -> isrc -> reccobeats
@@ -616,7 +656,7 @@ function rerank(reset) {
 function render() {
   const box = $('#rows'); box.innerHTML = '';
   const list = rows.slice(0, shown);
-  if (!list.length) box.innerHTML = '<div class="empty"><i>nothing came back</i><p>Last.fm may not know these artists well, or the Last.fm key has stopped working. Try a longer playlist, or change the key under details.</p></div>';
+  if (!list.length) box.innerHTML = '<div class="empty"><i>nothing came back</i><p>Last.fm may not know these artists well, or the Last.fm key has stopped working. Try a longer playlist, or change the key under settings.</p></div>';
   let g = null;
   for (const r of list) {
     const ng = groupOf(r);
@@ -811,21 +851,85 @@ async function setSort(s) {
 for (const b of document.querySelectorAll('.sorts .tab')) b.onclick = () => setSort(b.dataset.sort);
 
 /* ---------- views: picks, kept, details ---------- */
-let view = 'picks';
-function keptTab() {
-  const tab = $('#keptTab');
-  tab.hidden = !keep.size && view !== 'kept'; tab.textContent = `kept (${keep.size})`;
-}
-function showView(v) {
-  paintSpotify();
-  view = v;
-  $('#picksView').hidden = v !== 'picks'; $('#keptView').hidden = v !== 'kept'; $('#detailsView').hidden = v !== 'details';
-  $('#keptTab').setAttribute('aria-pressed', v === 'kept'); $('#detailsTab').setAttribute('aria-pressed', v === 'details');
+// one section at a time: new (the start form), the three about the playlist
+// you're on (picks, kept, playlist), recent, settings
+let view = 'new';
+const ON_PL = ['picks', 'kept', 'playlist'];
+function go(v) {
+  if (ON_PL.includes(v) && !model && !digging) v = 'new';
+  const moved = v !== view; view = v;
+  $('#form').hidden = v !== 'new'; $('#hello').hidden = v !== 'new'; $('#needkey').hidden = true;
+  $('#loaded').hidden = !ON_PL.includes(v);
+  $('#picksView').hidden = v !== 'picks'; $('#keptView').hidden = v !== 'kept'; $('#detailsView').hidden = v !== 'playlist';
+  $('#recentView').hidden = v !== 'recent'; $('#settingsView').hidden = v !== 'settings';
   if (v === 'kept') renderKept();
+  if (v === 'recent') renderRecent();
+  if (v === 'settings') paintSettings();
+  if (v === 'new') { paintHelloRecent(); (startMode === 'pl' ? $('#plLink') : $('#vibes')).focus() }
+  if (moved) $('#list').scrollTop = 0;
   keptTab();
 }
-$('#keptTab').onclick = () => showView(view === 'kept' ? 'picks' : 'kept');
-$('#detailsTab').onclick = () => showView(view === 'details' ? 'picks' : 'details');
+// the nav: which section you're in, and the kept count
+function keptTab() {
+  const has = !!model || digging;
+  for (const b of document.querySelectorAll('[data-go]')) {
+    if (ON_PL.includes(b.dataset.go)) b.disabled = !has;
+    b.toggleAttribute('aria-current', false); if (b.dataset.go === view) b.setAttribute('aria-current', 'page');
+  }
+  $('#keptN').hidden = !keep.size; $('#keptN').textContent = keep.size;
+}
+for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go);
+// ctrl+1..6 jumps between sections
+const ORDER = ['new', 'picks', 'kept', 'playlist', 'recent', 'settings'];
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || !/^[1-6]$/.test(e.key)) return;
+  const b = $(`[data-go=${ORDER[e.key - 1]}]`); if (!b.disabled) { e.preventDefault(); go(b.dataset.go) }
+});
+
+/* ---------- recent ---------- */
+// each dig, newest first: what was asked for, so it can be run again
+const recents = () => { try { return JSON.parse(localStorage.getItem('deepcut:recent') || '[]') } catch { return [] } };
+function remember(pl, st) {
+  const list = recents().filter(r => r.id !== pl.id);
+  list.unshift({ id: pl.id, name: pl.name, cover: pl.cover || '', n: pl.tracks.length, words: !!pl.fromWords, st, at: Date.now() });
+  localStorage.setItem('deepcut:recent', JSON.stringify(list.slice(0, 30)));
+}
+const ago = t => { const m = (Date.now() - t) / 6e4; return m < 2 ? 'just now' : m < 60 ? `${Math.round(m)} minutes ago` : m < 1440 ? `${Math.round(m / 60)} hours ago` : m < 2880 ? 'yesterday' : `${Math.round(m / 1440)} days ago` };
+const keptIn = id => { try { return JSON.parse(localStorage.getItem('deepcut:' + id) || 'null')?.keep?.length || 0 } catch { return 0 } };
+const metaOf = r => [r.words ? 'from genres & vibes' : `${r.n} tracks`, keptIn(r.id) && `${keptIn(r.id)} kept`, ago(r.at)].filter(Boolean).join(' · ');
+function reopen(r) {
+  if (model?.playlist.id === r.id) return go('picks');
+  fillStart(r.st); $('#form').requestSubmit();
+}
+function renderRecent() {
+  const box = $('#recentList'), list = recents(); box.innerHTML = '';
+  if (!list.length) { box.innerHTML = '<li><span class="meta">Nothing yet. Whatever you dig into shows up here.</span></li>'; return }
+  for (const r of list) {
+    const li = document.createElement('li'), now = model?.playlist.id === r.id;
+    li.innerHTML = `${r.cover ? `<img alt="" src="${esc(r.cover)}">` : '<span class="ph"></span>'}
+      <button class="open"><b>${esc(r.name)}</b><span>${esc(metaOf(r))}</span></button>
+      ${now ? '<span class="now">open now</span>' : '<button class="x">forget</button>'}`;
+    li.querySelector('.open').onclick = () => reopen(r);
+    li.querySelector('.x')?.addEventListener('click', () => {
+      localStorage.setItem('deepcut:recent', JSON.stringify(recents().filter(x => x.id !== r.id))); renderRecent();
+    });
+    box.appendChild(li);
+  }
+}
+function paintHelloRecent() {
+  const list = recents().slice(0, 3), box = $('#helloRecentList'); box.innerHTML = '';
+  $('#helloRecent').hidden = !list.length;
+  for (const r of list) {
+    const li = document.createElement('li');
+    li.innerHTML = `<button type="button"><b>${esc(r.name)}</b><span>${esc(metaOf(r))}</span></button>`;
+    li.firstChild.onclick = () => reopen(r);
+    box.appendChild(li);
+  }
+}
+function paintSettings() {
+  paintSpotify();
+  $('#keystate').textContent = hasKey ? 'Set.' : 'Not set.';
+}
 function renderKept() {
   paintSpotify();
   const box = $('#keptRows'); box.innerHTML = ''; $('#setsum').textContent = '';
@@ -970,7 +1074,7 @@ async function saveKept(btn, to) {
 $('#spsave').onclick = e => saveKept(e.currentTarget, 'new');
 $('#spadd').onclick = e => saveKept(e.currentTarget, model.playlist.id.split(':')[1]);
 paintSpotify();
-$('#clearkept').onclick = () => { keep.clear(); rerank(); showView('picks') };
+$('#clearkept').onclick = () => { keep.clear(); rerank(); go('picks') };
 
 /* ---------- sliders and settings ---------- */
 // each slider says what it's set to. the numbers match rank() in engine.js:
@@ -1011,7 +1115,7 @@ try {
 } catch { fillStart({ mode: 'pl' }) }
 paintSliders();
 checkKey();
-(startMode === 'pl' ? $('#plLink') : $('#vibes')).focus();
+go('new');
 </script>
 </body>
 </html>
