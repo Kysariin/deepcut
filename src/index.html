@@ -154,7 +154,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
   </header>
 
   <form class="pad" id="form">
-    <textarea id="src" rows="1" spellcheck="false" aria-label="playlist" placeholder="Paste a Spotify or Deezer playlist link, or lines of artist – title"></textarea>
+    <textarea id="src" rows="1" spellcheck="false" aria-label="playlist" placeholder="A Spotify or Deezer playlist link, or genres and vibes like darkwave, rainy day. Add a song or two as artist – title (Shift+Enter for a new line)"></textarea>
     <button class="go" id="dig" type="submit">dig</button>
   </form>
   <div class="progress" id="prog"><i></i></div>
@@ -208,8 +208,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
       </dl>
     </div>
     <div class="empty" id="hello">
-      <i>paste a playlist you're making and dig for more like it</i>
-      <p>It reads the track list, asks Last.fm and Deezer who sounds close to the artists on it, and ranks what comes back by how many of your artists point to it, how well its tags match, how obscure you want to go, and how close its lyrics are to the playlist's.</p>
+      <i>paste a playlist you're making, or start from a genre or a vibe</i>
+      <p>Type something like <em>darkwave, rainy day</em> and add a song or two as artist – title to steer it. It reads the track list, asks Last.fm and Deezer who sounds close to the artists on it, and ranks what comes back by how many of your artists point to it, how well its tags match, how obscure you want to go, and how close its lyrics are to the playlist's.</p>
     </div>
     <div class="empty" id="needkey" hidden>
       <i>one thing first: a last.fm api key</i>
@@ -288,14 +288,15 @@ const srcBox = $('#src');
 const grow = () => { srcBox.style.height = '38px'; srcBox.style.height = Math.min(160, srcBox.scrollHeight) + 'px' };
 srcBox.addEventListener('input', grow);
 window.addEventListener('resize', grow);
-srcBox.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && /spotify|deezer/.test(parseSource(srcBox.value)?.kind)) { e.preventDefault(); $('#form').requestSubmit() } if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); $('#form').requestSubmit() } });
+// enter digs, shift+enter starts a new line
+srcBox.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#form').requestSubmit() } });
 
 let digging = false;
 $('#form').onsubmit = async e => {
   e.preventDefault(); if (digging) return;
   if (!hasKey) { showKey(true); return }
   const src = parseSource(srcBox.value);
-  if (!src) { status('Paste a Spotify or Deezer link, or lines of artist – title.', true); return }
+  if (!src) { status('Paste a playlist link, or type a genre or vibe.', true); return }
   digging = true; $('#dig').disabled = true; prog(0.02); status('Reading the playlist.');
   try {
     // on the web spotify's own api reads the playlist (yours only); the app and preview read the public page
@@ -307,10 +308,19 @@ $('#form').onsubmit = async e => {
       prog(phase === 2 ? 0.75 + f * 0.25 : 0.05 + f * 0.7);
       status(phase === 2 ? `Checking ${label}.` : `Looking around ${label}.`);
     });
-    restore(); showView('picks'); rerank(true);
+    const fresh = !localStorage.getItem(storeKey());
+    restore();
+    if (pl.fromWords && fresh) {
+      // a list built from words: its starting songs' artists are fair picks too,
+      // and words that weren't genres or vibes go to the lyrics filter
+      $('#newonly').checked = false;
+      if (pl.loose.length) { $('#kw').value = pl.loose.join(', '); terms = parseWords($('#kw').value) }
+    }
+    showView('picks'); rerank(true);
     loadKeys(pl).catch(() => { });
     prog(null); status('');
-    if ($('#lyrOn').checked) await loadLyrics();
+    // lyrics read in the background, so a new dig can start any time
+    if ($('#lyrOn').checked) loadLyrics().catch(oops);
   } catch (err) { oops(err) }
   finally { digging = false; $('#dig').disabled = false; prog(null) }
 };
@@ -383,13 +393,15 @@ function mixLine(f) {
 /* ---------- lyrics ---------- */
 // lyrics come after the list is up: lrclib is slow on purpose (see themes.js)
 async function loadLyrics() {
+  const m = model, still = () => model === m && !digging; // stop if another dig started
   if (!lyrProfile) {
     status("Reading the playlist's lyrics.");
-    lyrProfile = await playlistThemes(model.playlist, lyrics, (f, label) => status(`Reading lyrics: ${label}.`));
-    updateLyrics();
+    const p = await playlistThemes(m.playlist, lyrics, (f, label) => { if (still()) status(`Reading lyrics: ${label}.`) });
+    if (model !== m) return;
+    lyrProfile = p; updateLyrics();
   }
-  if (lyricsOn()) { status("Reading the picks' lyrics."); await rerankWithThemes() }
-  status('');
+  if (lyricsOn() && still()) { status("Reading the picks' lyrics."); await rerankWithThemes() }
+  if (still()) status('');
 }
 function updateLyrics() {
   const p = lyrProfile, thin = p && p.count < 4;

@@ -33,22 +33,46 @@ const goodTag = t => t && t.length < 32 && !JUNK.has(t) && !/^\d{4}$/.test(t);
 
 /* ---------- reading the playlist ---------- */
 
-// a spotify playlist/album link or uri, or plain "artist - title" lines
+// a spotify or deezer link, or lines of "artist - title", or genres, vibes
+// and keywords (comma separated, on lines without a dash), or a mix
 export function parseSource(input) {
   const s = (input || '').trim();
   const m = s.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?(?:embed\/)?|spotify:)(playlist|album)[\/:]([A-Za-z0-9]{10,})/);
   if (m) return { kind: 'spotify', type: m[1], id: m[2] };
   const d = s.match(/deezer\.com\/(?:[a-z]{2}\/)?(playlist|album)\/(\d+)/);
   if (d) return { kind: 'deezer', type: d[1], id: d[2] };
-  const tracks = s.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+  const tracks = [], words = [];
+  for (const l of s.split(/\r?\n/).map(l => l.trim()).filter(Boolean)) {
     const p = l.split(/\s+[-–—]\s+/);
-    return p.length >= 2 ? { artists: [p[0].trim()], title: p.slice(1).join(' - ').trim() } : null;
-  }).filter(Boolean);
+    if (p.length >= 2) tracks.push({ artists: [p[0].trim()], title: p.slice(1).join(' - ').trim() });
+    else words.push(...l.split(',').map(w => w.trim().toLowerCase()).filter(Boolean));
+  }
+  if (words.length) return { kind: 'words', words: [...new Set(words)].slice(0, 8), tracks };
   if (tracks.length) return { kind: 'text', tracks };
   return null;
 }
 
+// genres and vibes become a starting list: each one's top songs on last.fm,
+// taken in turns. fewer of them when you gave songs too, so yours lead.
+// words last.fm doesn't know as tags come back as `loose`, for the lyrics filter
+async function fromWords(src, get) {
+  const per = src.tracks.length ? 8 : 25;
+  const lists = await Promise.all(src.words.map(async w => {
+    try { return arr(JSON.parse(await get(LFM + new URLSearchParams({ method: 'tag.gettoptracks', tag: w, limit: String(per) })))?.tracks?.track) }
+    catch { return [] }
+  }));
+  const tags = src.words.filter((w, i) => lists[i].length >= 5), loose = src.words.filter((w, i) => lists[i].length < 5);
+  const seen = new Set(), tracks = [];
+  const add = t => { const k = trackKey(t.artists[0] || '', t.title); if (t.artists[0] && !seen.has(k)) { seen.add(k); tracks.push(t) } };
+  src.tracks.forEach(add);
+  for (let i = 0; i < per; i++) lists.forEach(l => { if (l.length >= 5 && l[i]) add({ title: l[i].name, artists: [l[i].artist?.name].filter(Boolean) }) });
+  if (!tracks.length) throw new Error(`Last.fm doesn't know ${src.words.join(', ')} as a genre or vibe. Try another word, or add a song or two as artist – title.`);
+  const name = [...(tags.length ? tags : src.words)].join(', ') + (src.tracks.length ? ` + ${src.tracks.length} song${src.tracks.length > 1 ? 's' : ''}` : '');
+  return { id: 'words:' + hash(src.words.join(',') + '|' + src.tracks.map(t => t.artists[0] + t.title).join('|')), name, owner: '', cover: '', tracks, tags, loose, fromWords: true };
+}
+
 export async function loadPlaylist(src, get) {
+  if (src.kind === 'words') return fromWords(src, get);
   if (src.kind === 'text') return { name: 'pasted list', owner: '', cover: '', tracks: src.tracks, id: 'text:' + hash(src.tracks.map(t => t.artists[0] + t.title).join('|')) };
   if (src.kind === 'deezer') {
     const d = JSON.parse(await get(`https://api.deezer.com/${src.type}/${src.id}`));

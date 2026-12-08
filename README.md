@@ -1,6 +1,6 @@
 # deepcut
 
-finds more songs for a playlist you're making. paste a spotify or deezer playlist link (or lines of `artist – title`) and press **dig**. runs as a small windows app or on the web: https://kysariin.github.io/deepcut/
+finds more songs for a playlist you're making. paste a spotify or deezer playlist link, or start from genres and vibes (`darkwave, rainy day`) with a song or two as `artist – title`, and press **dig**. runs as a small windows app or on the web: https://kysariin.github.io/deepcut/
 
 ## how it picks
 
