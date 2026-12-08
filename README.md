@@ -2,6 +2,15 @@
 
 finds more songs for a playlist you're making. paste a spotify or deezer playlist link, or start from genres and vibes (`darkwave, rainy day`) with a song or two as `artist – title`, and press **dig**. runs as a small windows app or on the web: https://kysariin.github.io/deepcut/
 
+## things to try
+
+- `darkwave, cyberpunk`
+- `rainy day, melancholy`
+- `post-punk` with joy division – disorder as a song to steer by
+- `dream pop` with lyrics about `ocean, summer, dreams`
+- `shoegaze` with the slider pushed to obscure
+- `house, disco`, keep a few, then order for mixing
+
 ## how it picks
 
 uses last.fm, deezer, lrclib and lyrics.ovh (lyrics). i'll explain the ranking here later.

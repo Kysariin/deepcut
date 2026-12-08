@@ -35,14 +35,33 @@ a{color:inherit;text-decoration:none}
 .ib svg{width:16px;height:16px}
 .ib:hover{background:var(--panel);color:var(--ink)}
 
-/* the link box */
-.pad{margin:6px 20px 0;display:flex;align-items:flex-end;gap:18px;flex:none}
-.pad textarea{flex:1;border:0;border-bottom:1px solid var(--rule);transition:border-color .2s;outline:0;background:transparent;resize:none;height:38px;max-height:160px;padding:7px 0;font:400 13px/24px var(--mono);color:var(--ink);caret-color:var(--iris);user-select:text}
-.pad textarea:focus{border-bottom-color:var(--deep)}
-.pad textarea::placeholder{color:var(--dim)}
-.go{font-size:14px;font-weight:400;color:var(--iris);padding:0;min-height:34px;flex:none}
-.go:hover{color:var(--ink)}
-.go:disabled{color:var(--dim);cursor:default}
+/* where you start: a playlist link, or genres and vibes with a few songs */
+.start{margin:4px 20px 0;display:flex;flex-direction:column;gap:14px;flex:none;max-width:720px}
+.modes{display:flex;gap:22px;font-size:14px}
+.modes button{color:var(--muted);padding:2px 0 4px;border-bottom:1px solid transparent}
+.modes button:hover{color:var(--ink)}
+.modes button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--iris)}
+.field{display:flex;flex-direction:column;gap:2px}
+.field>span{font-size:13px;color:var(--muted)}
+.field>span small{font-size:13px;color:var(--dim);margin-left:10px}
+.start input{width:100%;border:0;border-bottom:1px solid var(--rule);transition:border-color .2s;background:transparent;outline:0;padding:6px 0;font:inherit;font-size:15px;color:var(--ink);caret-color:var(--iris);user-select:text}
+.start input:focus{border-bottom-color:var(--deep)}
+.start input::placeholder{color:var(--dim)}
+#plLink{font:400 13px/24px var(--mono)}
+.songs{display:flex;flex-direction:column;gap:4px}
+.song{display:flex;gap:14px;align-items:flex-end}
+.song input{flex:1}
+.song .x{color:var(--dim);font-size:13px;padding:6px 2px}
+.song .x:hover{color:var(--ink)}
+.addsong{align-self:flex-start;font-size:13px;color:var(--iris);margin-top:4px}
+.addsong:hover{color:var(--ink)}
+.startgo{display:flex;align-items:center;gap:18px}
+.startgo .hint{font-size:13px;color:var(--dim)}
+.go{font-size:15px;font-weight:400;color:var(--bg);background:var(--iris);padding:6px 16px;min-height:34px;flex:none;border-radius:8px}
+.go:hover{background:var(--ink)}
+.go:disabled{background:var(--rule);color:var(--dim);cursor:default}
+.more.go,.keyform .go{background:none;color:var(--iris);padding:0}
+.more.go:hover,.keyform .go:hover{background:none;color:var(--ink)}
 .progress{height:2px;margin:10px 20px 0;background:var(--soft);overflow:hidden;flex:none;visibility:hidden}
 .progress.on{visibility:visible}
 .progress i{display:block;height:100%;width:0;background:var(--iris);transition:width .25s}
@@ -136,6 +155,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .empty{margin:auto;max-width:440px;padding:70px 20px;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
 .empty i{font-style:normal;font-size:17px;line-height:1.5;color:var(--body)}
 .empty p{margin:0;font-size:14px;color:var(--muted)}
+/* examples on the start screen */
+.tries{list-style:none;margin:6px 0 0;padding:0;width:100%;text-align:left;display:flex;flex-direction:column}
+.tries button{display:flex;flex-direction:column;gap:1px;width:100%;text-align:left;padding:10px 12px;border-top:1px solid var(--soft)}
+.tries li:first-child button{border-top:0}
+.tries button:hover{background:var(--panel)}
+.tries b{font-weight:400;color:var(--ink);font-size:15px}
+.tries span{font-size:13px;color:var(--muted)}
+#hello{max-width:560px;padding-top:36px}
 .keyform{display:flex;gap:8px;width:100%;max-width:380px;margin-top:6px}
 .keyform input{flex:1;min-height:34px;border:0;border-bottom:1px solid var(--deep);background:transparent;outline:0;font-size:14px;color:var(--ink);user-select:text;text-align:center}
 .link{color:var(--iris)}
@@ -153,9 +180,23 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
     <button class="ib" id="wclose" title="close" aria-label="close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
   </header>
 
-  <form class="pad" id="form">
-    <textarea id="src" rows="1" spellcheck="false" aria-label="playlist" placeholder="A Spotify or Deezer playlist link, or genres and vibes like darkwave, rainy day. Add a song or two as artist – title (Shift+Enter for a new line)"></textarea>
-    <button class="go" id="dig" type="submit">dig</button>
+  <form class="start" id="form" autocomplete="off">
+    <div class="modes" role="group" aria-label="start from">
+      <button type="button" id="modePl" aria-pressed="true">from a playlist</button>
+      <button type="button" id="modeVibe" aria-pressed="false">from genres &amp; vibes</button>
+    </div>
+    <label class="field" id="plField"><span>Spotify or Deezer playlist link</span>
+      <input id="plLink" spellcheck="false" placeholder="https://open.spotify.com/playlist/…"></label>
+    <div id="vibeFields" hidden>
+      <label class="field"><span>Genres or vibes <small>separate with commas</small></span>
+        <input id="vibes" spellcheck="false" placeholder="darkwave, rainy day, late night drive"></label>
+      <div class="field" style="margin-top:12px"><span>Songs to steer by <small>optional</small></span>
+        <div class="songs" id="songs"></div>
+        <button type="button" class="addsong" id="addsong">+ add a song</button></div>
+    </div>
+    <label class="field"><span>Lyrics that mention <small>optional, separate with commas</small></span>
+      <input id="lyrWords" spellcheck="false" placeholder="neon, rain, machines"></label>
+    <div class="startgo"><button class="go" id="dig" type="submit">find songs</button><span class="hint" id="startHint"></span></div>
   </form>
   <div class="progress" id="prog"><i></i></div>
   <div id="status" role="status"></div>
@@ -208,8 +249,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
       </dl>
     </div>
     <div class="empty" id="hello">
-      <i>paste a playlist you're making, or start from a genre or a vibe</i>
-      <p>Type something like <em>darkwave, rainy day</em> and add a song or two as artist – title to steer it. It reads the track list, asks Last.fm and Deezer who sounds close to the artists on it, and ranks what comes back by how many of your artists point to it, how well its tags match, how obscure you want to go, and how close its lyrics are to the playlist's.</p>
+      <i>find more songs for a playlist you're making, or start one from a genre or a vibe</i>
+      <p>Not sure where to start? Try one of these.</p>
+      <ul class="tries" id="tries"></ul>
     </div>
     <div class="empty" id="needkey" hidden>
       <i>one thing first: a last.fm api key</i>
@@ -283,25 +325,77 @@ function restore() {
   paintSliders();
 }
 
-/* ---------- dig ---------- */
-const srcBox = $('#src');
-const grow = () => { srcBox.style.height = '38px'; srcBox.style.height = Math.min(160, srcBox.scrollHeight) + 'px' };
-srcBox.addEventListener('input', grow);
-window.addEventListener('resize', grow);
-// enter digs, shift+enter starts a new line
-srcBox.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#form').requestSubmit() } });
+/* ---------- the start form ---------- */
+let startMode = 'pl';
+function setMode(m) {
+  startMode = m;
+  $('#modePl').setAttribute('aria-pressed', m === 'pl'); $('#modeVibe').setAttribute('aria-pressed', m === 'vibe');
+  $('#plField').hidden = m !== 'pl'; $('#vibeFields').hidden = m !== 'vibe';
+  $('#startHint').textContent = m === 'pl' ? 'Finds songs that fit the playlist.' : 'Starts from the top songs for each genre or vibe, then digs from there.';
+  if (!$('#songs').children.length) addSong();
+}
+$('#modePl').onclick = () => { setMode('pl'); $('#plLink').focus() };
+$('#modeVibe').onclick = () => { setMode('vibe'); $('#vibes').focus() };
+
+function addSong(artist = '', title = '') {
+  const row = document.createElement('div'); row.className = 'song';
+  row.innerHTML = `<input class="sa" spellcheck="false" placeholder="Artist" aria-label="artist"><input class="st" spellcheck="false" placeholder="Song" aria-label="song"><button type="button" class="x" aria-label="remove this song">remove</button>`;
+  row.querySelector('.sa').value = artist; row.querySelector('.st').value = title;
+  row.querySelector('.x').onclick = () => { row.remove(); if (!$('#songs').children.length) addSong() };
+  $('#songs').appendChild(row); return row;
+}
+$('#addsong').onclick = () => addSong().querySelector('.sa').focus();
+
+// a link pasted into the genres box, or words typed into the link box, switch over by themselves
+$('#vibes').addEventListener('input', () => { const v = $('#vibes').value; if (/spotify|deezer/.test(parseSource(v)?.kind)) { $('#plLink').value = v.trim(); $('#vibes').value = ''; setMode('pl'); $('#plLink').focus() } });
+
+const readStart = () => ({
+  mode: startMode, link: $('#plLink').value.trim(), vibes: $('#vibes').value.trim(), lyr: $('#lyrWords').value.trim(),
+  songs: [...$('#songs').children].map(r => [r.querySelector('.sa').value.trim(), r.querySelector('.st').value.trim()]).filter(x => x[0] && x[1]),
+});
+function fillStart(st) {
+  setMode(st.mode || 'pl');
+  $('#plLink').value = st.link || ''; $('#vibes').value = st.vibes || ''; $('#lyrWords').value = st.lyr || '';
+  $('#songs').innerHTML = ''; for (const [a, t] of st.songs || []) addSong(a, t); if (!$('#songs').children.length) addSong();
+}
+// what the form asks for, in the shape loadPlaylist takes
+function sourceOf(st) {
+  if (st.mode === 'pl') return parseSource(st.link);
+  const words = st.vibes.split(',').map(w => w.trim().toLowerCase()).filter(Boolean);
+  const tracks = st.songs.map(([a, t]) => ({ artists: [a], title: t }));
+  if (words.length) return { kind: 'words', words: [...new Set(words)].slice(0, 8), tracks };
+  if (tracks.length) return { kind: 'text', tracks };
+  return null;
+}
+
+// examples on the start screen: each fills the form and runs it
+const TRIES = [
+  { b: 'darkwave, cyberpunk', d: 'Start from genres.', st: { mode: 'vibe', vibes: 'darkwave, cyberpunk' } },
+  { b: 'rainy day, melancholy', d: 'Start from a mood.', st: { mode: 'vibe', vibes: 'rainy day, melancholy' } },
+  { b: 'post-punk, steered by Joy Division – Disorder', d: 'Add a song so the picks lean its way.', st: { mode: 'vibe', vibes: 'post-punk', songs: [['Joy Division', 'Disorder']] } },
+  { b: 'dream pop, with lyrics about ocean, summer, dreams', d: 'Picks whose lyrics mention your words move up.', st: { mode: 'vibe', vibes: 'dream pop', lyr: 'ocean, summer, dreams' } },
+  { b: 'shoegaze, deep cuts only', d: 'The known–obscure slider set far toward obscure.', st: { mode: 'vibe', vibes: 'shoegaze' }, niche: 90 },
+  { b: 'house, disco', d: 'Every pick shows its key and BPM. Keep a few, then use “order for mixing”.', st: { mode: 'vibe', vibes: 'house, disco' } },
+];
+for (const t of TRIES) {
+  const li = document.createElement('li');
+  li.innerHTML = `<button type="button"><b>${esc(t.b)}</b><span>${esc(t.d)}</span></button>`;
+  li.firstChild.onclick = () => { fillStart(t.st); pendingNiche = t.niche ?? null; $('#form').requestSubmit() };
+  $('#tries').appendChild(li);
+}
+let pendingNiche = null;
 
 let digging = false;
 $('#form').onsubmit = async e => {
   e.preventDefault(); if (digging) return;
   if (!hasKey) { showKey(true); return }
-  const src = parseSource(srcBox.value);
-  if (!src) { status('Paste a playlist link, or type a genre or vibe.', true); return }
+  const st = readStart(), src = sourceOf(st);
+  if (!src) { status(st.mode === 'pl' ? (st.link ? "That doesn't look like a Spotify or Deezer playlist link." : 'Paste a playlist link first.') : 'Type a genre or a vibe, or add a song.', true); return }
   digging = true; $('#dig').disabled = true; prog(0.02); status('Reading the playlist.');
   try {
     // on the web spotify's own api reads the playlist (yours only); the app and preview read the public page
     const pl = src.kind === 'spotify' && mode === 'web' ? await spotify.loadSpotify(src) : await loadPlaylist(src, get);
-    localStorage.setItem('deepcut:last', srcBox.value.trim());
+    localStorage.setItem('deepcut:start', JSON.stringify(st));
     showPlaylist(pl);
     status('Asking Last.fm and Deezer who sounds close.');
     model = await gather(pl, client, (f, label, phase) => {
@@ -310,11 +404,13 @@ $('#form').onsubmit = async e => {
     });
     const fresh = !localStorage.getItem(storeKey());
     restore();
+    if (st.lyr) { $('#kw').value = st.lyr; terms = parseWords(st.lyr) }
+    if (pendingNiche != null) { $('#niche').value = pendingNiche; pendingNiche = null; paintSliders() }
     if (pl.fromWords && fresh) {
       // a list built from words: its starting songs' artists are fair picks too,
       // and words that weren't genres or vibes go to the lyrics filter
       $('#newonly').checked = false;
-      if (pl.loose.length) { $('#kw').value = pl.loose.join(', '); terms = parseWords($('#kw').value) }
+      if (pl.loose.length) { $('#kw').value = [...new Set([...parseWords($('#kw').value).map(t => t.raw), ...pl.loose])].join(', '); terms = parseWords($('#kw').value) }
     }
     showView('picks'); rerank(true);
     loadKeys(pl).catch(() => { });
@@ -343,10 +439,10 @@ function paintSummary() {
 // the link field holds the top of the screen only until a playlist loads; "new playlist" brings it back
 function showField(on) {
   $('#form').hidden = !on; $('#newpl').hidden = on;
-  if (on) { srcBox.focus(); grow() }
+  if (on) (startMode === 'pl' ? $('#plLink') : $('#vibes')).focus();
 }
 $('#newpl').onclick = () => showField(true);
-srcBox.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#loaded').hidden) showField(false) });
+$('#form').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#loaded').hidden) showField(false) });
 
 /* ---------- key and tempo ---------- */
 // the playlist's songs by spotify id; picks go deezer -> isrc -> reccobeats
@@ -425,7 +521,7 @@ async function themeFor(c) {
   const pick = await pickTrack(model, c, client, opts()).catch(() => null);
   if (!pick || (c.lyr && c.lyr.title === pick.title && !c.lyr.unknown)) return;
   const l = await lyrics(c.name, pick.title);
-  c.lyr = { title: pick.title, unknown: !l, text: l?.text || '', match: l?.text && lyrProfile?.count >= 4 ? themeMatch(lyrProfile, l.text) : null };
+  c.lyr = { title: pick.title, unknown: !l, text: l?.text || '', instrumental: !!l?.instrumental, match: l?.text && lyrProfile?.count >= 4 ? themeMatch(lyrProfile, l.text) : null };
 }
 const ensureThemes = list => Promise.all(list.map(r => themeFor(r.c).catch(() => { })));
 // after a change that alters picks: rank, then read any new picks' lyrics and rank again
@@ -500,7 +596,7 @@ function sentence(r) {
   lines.push(`${fmt(r.listeners)} listeners. ` + (w.top?.length ? `Close to ${names(w.top, w.more)}.` : 'Close to the playlist.'));
   const L = lyricsOn() && c.lyr && c.lyr.title === c.pick?.title ? c.lyr.match : null;
   const lyr = [];
-  if (terms.length) { const h = hitsOf(c); if (h?.length) lyr.push(`Mentions ${h.map(x => `<em>${esc(x)}</em>`).join(', ')}.`); else if (h) lyr.push('Mentions none of your words.') }
+  if (terms.length) { const h = hitsOf(c); if (h?.length) lyr.push(`Mentions ${h.map(x => `<em>${esc(x)}</em>`).join(', ')}.`); else if (h) lyr.push(c.lyr.instrumental ? 'Instrumental.' : c.lyr.text ? 'Mentions none of your words.' : 'No lyrics found to check.') }
   if (L?.shared.length) lyr.push(`Lyrics share ${L.shared.map(esc).join(', ')}.`);
   if (lyr.length) lines.push(lyr.join(' '));
   if (c.feat && c.feat.title === c.pick?.title) lines.push(mixLine(c.feat));
@@ -709,10 +805,15 @@ audio.addEventListener('pause', () => { if (playing) { playing.classList.remove(
 audio.addEventListener('play', () => { if (playing) { playing.classList.add('on'); playing.innerHTML = PAUSE } });
 
 /* ---------- start ---------- */
-const last = localStorage.getItem('deepcut:last'); if (last) { srcBox.value = last; grow() }
+// back where you left off. older versions kept just the link
+try {
+  const st = JSON.parse(localStorage.getItem('deepcut:start') || 'null');
+  const old = localStorage.getItem('deepcut:last');
+  fillStart(st || (old && /spotify|deezer/.test(parseSource(old)?.kind) ? { mode: 'pl', link: old } : { mode: 'pl' }));
+} catch { fillStart({ mode: 'pl' }) }
 paintSliders();
 checkKey();
-srcBox.focus();
+(startMode === 'pl' ? $('#plLink') : $('#vibes')).focus();
 </script>
 </body>
 </html>
