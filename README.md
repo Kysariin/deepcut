@@ -4,7 +4,7 @@ finds more songs for a playlist you're making. paste a spotify or deezer playlis
 
 ## how it picks
 
-uses last.fm, deezer and lrclib (lyrics). i'll explain the ranking here later.
+uses last.fm, deezer, lrclib and lyrics.ovh (lyrics). i'll explain the ranking here later.
 
 ## key + bpm
 

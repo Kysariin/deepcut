@@ -195,7 +195,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt>Artists on the playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
         <dt>Spotify</dt><dd><span id="spstate"></span> <button id="splog" class="link"></button></dd>
         <dt>Last.fm key</dt><dd><button id="rekey">change</button></dd>
-        <dt>Sources</dt><dd>Track lists from Spotify and Deezer, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib, key and tempo from ReccoBeats.</dd>
+        <dt>Sources</dt><dd>Track lists from Spotify and Deezer, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib and lyrics.ovh, key and tempo from ReccoBeats.</dd>
       </dl>
     </div>
     <div class="empty" id="hello">
@@ -550,9 +550,9 @@ async function toggleWords(el, artist, title) {
   el.querySelector('.info').appendChild(box);
   const l = await lyrics(artist, title);
   if (!box.isConnected) return;
-  box.textContent = l?.text ? l.text.trim() : l?.instrumental ? 'Instrumental, according to lrclib.' : l ? 'lrclib has no lyrics for this song.' : "lrclib didn't answer. Try again in a minute.";
+  box.textContent = l?.text ? l.text.trim() : l?.instrumental ? 'Instrumental, according to lrclib.' : l ? 'No lyrics found on lrclib or lyrics.ovh.' : "The lyrics sites didn't answer. Try again in a minute.";
   const src = document.createElement('span'); src.className = 'src';
-  src.innerHTML = `${l?.text ? 'From lrclib. ' : ''}<a href="https://genius.com/search?q=${encodeURIComponent(artist + ' ' + title.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''))}">Search Genius for this song</a>.`;
+  src.innerHTML = `${l?.text ? `From ${l.src || 'lrclib'}. ` : ''}<a href="https://genius.com/search?q=${encodeURIComponent(artist + ' ' + title.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''))}">Search Genius for this song</a>.`;
   box.appendChild(src);
 }
 
