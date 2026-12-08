@@ -23,6 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: fill in the last.fm key
+        env:
+          LASTFM_KEY: ${{ secrets.LASTFM_KEY }}
+        run: |
+          if [ -n "$LASTFM_KEY" ]; then
+            sed -i "s/^export const LASTFM_KEY = '';/export const LASTFM_KEY = '$LASTFM_KEY';/" src/config.js
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: src
