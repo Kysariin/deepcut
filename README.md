@@ -36,5 +36,3 @@ npm run build        # src-tauri\target\release\deepcut.exe
 
 - explain the ranking properly
 - screenshots
-- spotify client id
-- last.fm key for the site so it doesn't ask
