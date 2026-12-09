@@ -96,7 +96,7 @@ a{color:inherit;text-decoration:none}
 
 .controls{display:flex;flex-direction:column;gap:10px;padding:0 0 14px;border-bottom:1px solid var(--soft);font-size:14px;color:var(--muted)}
 .crow{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px}
-.readout{color:var(--body)}
+.readout{color:var(--muted)}
 #lyrCheck{width:62px}
 .depth{display:flex;align-items:center;gap:12px;flex:1 1 320px;max-width:460px}
 input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:20px;background:transparent;margin:0}
@@ -114,6 +114,15 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .group:first-child{border-top:0;padding-top:8px}
 .about input{flex:1;min-width:0;border:0;border-bottom:1px solid var(--rule);background:transparent;outline:0;padding:4px 0;font:inherit;color:var(--ink);caret-color:var(--iris);user-select:text}
 .about input:focus{border-bottom-color:var(--deep)}
+/* words as tags: each one its own piece, removable, draggable into order */
+.tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;border-bottom:1px solid var(--rule);padding:4px 0;cursor:text;min-width:0}
+.about .tags{flex:1}
+.tags:focus-within{border-bottom-color:var(--deep)}
+.start .tags input,.about .tags input{flex:1 1 9em;width:auto;min-width:6em;border:0;padding:2px 0}
+.tag{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--rule);background:var(--soft);color:var(--ink);font-size:14px;line-height:1.4;padding:1px 4px 1px 8px;cursor:grab;user-select:none}
+.tag.drag{opacity:.4}
+.tag button{color:var(--dim);font-size:15px;line-height:1;padding:0 3px}
+.tag button:hover{color:var(--ink)}
 .about input::placeholder{color:var(--dim)}
 #resort{color:var(--iris)}
 #resort:hover{color:var(--ink)}
@@ -133,7 +142,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .info h3 .by{color:var(--muted);font-style:italic}
 .info h3 .pending{color:var(--dim);font-style:italic}
 .why{font-size:14px;color:var(--muted);line-height:1.5}
-.why em{font-style:normal;color:var(--body)}
+.why em{font-style:normal;color:inherit}
 .why .ln{display:block}
 .acts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:3px;align-items:center;font-size:14px}
 .act{color:var(--muted);padding:2px 0}
@@ -332,6 +341,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
             <span class="readout"><span id="nicheOut"></span> <span class="delta" id="nicheDelta"></span></span>
           </div>
           <div class="crow">
+            <label class="check" id="keysCheck"><input type="checkbox" id="keysOn"> key &amp; BPM</label>
+            <span class="readout" id="keysOut"></span>
+          </div>
+          <div class="crow">
             <label class="check" id="lyrCheck"><input type="checkbox" id="lyrOn"> lyrics</label>
             <label class="depth" id="lyrWrap">less <input type="range" id="lyrW" min="5" max="100" value="40" aria-label="how much lyrics count"> more</label>
             <span class="readout"><span id="lyrOut"></span> <span class="delta" id="lyrDelta"></span></span>
@@ -366,9 +379,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt>Lyrics are about</dt><dd class="moss" id="dThemes"></dd>
         <dt>Words that recur</dt><dd id="dWords"></dd>
         <dt>Lyrics found</dt><dd id="dCov"></dd>
-        <dt>Keys</dt><dd id="dKeys">–</dd>
-        <dt>Tempo</dt><dd id="dTempo">–</dd>
-        <dt>Your songs by key</dt><dd><ol class="keyed" id="dSongs"></ol></dd>
+        <dt class="kb">Keys</dt><dd class="kb" id="dKeys">–</dd>
+        <dt class="kb">Tempo</dt><dd class="kb" id="dTempo">–</dd>
+        <dt class="kb">Your songs by key</dt><dd class="kb"><ol class="keyed" id="dSongs"></ol></dd>
         <dt>Picks right now</dt><dd id="dTypical"></dd>
         <dt>Artists on the playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
       </dl>
@@ -483,7 +496,7 @@ function restore() {
       // keys used to keep spaces; they don't any more
       keep = new Map(s.keep.map(([k, v]) => [k.replace(/ /g, ''), v])); nope = new Set(s.nope.map(k => k.replace(/ /g, ''))); $('#niche').value = s.niche ?? 50; $('#newonly').checked = s.newOnly ?? true;
       $('#lyrW').value = s.lyrW ?? (s.lyr > 0 ? s.lyr : 40);
-      $('#kw').value = s.words || ''; terms = parseWords(s.words); sortBy = s.sortBy || 'fit';
+      $('#kw').value = s.words || ''; terms = parseWords(s.words); sortBy = keysOn() ? (s.sortBy || 'fit') : 'fit';
     }
   } catch { }
   paintSliders(); paintSorts();
@@ -539,12 +552,12 @@ const TRIES = [
   { b: 'post-punk, steered by Joy Division – Disorder', d: 'Add a song so the picks lean its way.', st: { mode: 'vibe', vibes: 'post-punk', songs: [['Joy Division', 'Disorder']] } },
   { b: 'dream pop, with lyrics about ocean, summer, dreams', d: 'Picks whose lyrics mention your words move up.', st: { mode: 'vibe', vibes: 'dream pop', lyr: 'ocean, summer, dreams' } },
   { b: 'shoegaze, deep cuts only', d: 'The known–obscure slider set far toward obscure.', st: { mode: 'vibe', vibes: 'shoegaze' }, niche: 90 },
-  { b: 'house, disco', d: 'Every pick shows its key and BPM. Sort picks by key or tempo, keep a few, then order them for a mix under kept.', st: { mode: 'vibe', vibes: 'house, disco' } },
+  { b: 'house, disco, for mixing', d: 'Turns on key & BPM: sort picks by key or tempo, keep a few, then order them for a mix under kept.', st: { mode: 'vibe', vibes: 'house, disco' }, keys: true },
 ];
 for (const t of TRIES) {
   const li = document.createElement('li');
   li.innerHTML = `<button type="button"><b>${esc(t.b)}</b><span>${esc(t.d)}</span></button>`;
-  li.firstChild.onclick = () => { fillStart(t.st); pendingNiche = t.niche ?? null; $('#form').requestSubmit() };
+  li.firstChild.onclick = () => { fillStart(t.st); pendingNiche = t.niche ?? null; if (t.keys) setKeys(true); $('#form').requestSubmit() };
   $('#tries').appendChild(li);
 }
 let pendingNiche = null;
@@ -562,7 +575,7 @@ $('#form').onsubmit = async e => {
     localStorage.setItem('deepcut:start', JSON.stringify(st));
     showPlaylist(pl); remember(pl, st);
     // your songs' keys start now, at low priority: deezer is free while last.fm works
-    loadKeys(pl).catch(() => { });
+    if (keysOn()) loadKeys(pl).catch(() => { });
     status('Asking Last.fm and Deezer who sounds close.');
     model = await gather(pl, client, (f, label, phase) => {
       prog(phase === 2 ? 0.75 + f * 0.25 : 0.05 + f * 0.7);
@@ -826,7 +839,7 @@ function sentence(r) {
   if (terms.length) { const h = hitsOf(c); if (h?.length) lyr.push(`Mentions ${h.map(x => `<em>${esc(x)}</em>`).join(', ')}.`); else if (h) lyr.push(c.lyr.instrumental ? 'Instrumental.' : c.lyr.text ? 'Mentions none of your words.' : 'No lyrics found to check.') }
   if (L?.shared.length) lyr.push(`Lyrics share ${L.shared.map(esc).join(', ')}.`);
   if (lyr.length) lines.push(lyr.join(' '));
-  if (c.feat && c.feat.title === c.pick?.title) lines.push(mixLine(c.feat));
+  if (keysOn() && c.feat && c.feat.title === c.pick?.title) lines.push(mixLine(c.feat));
   return lines.map(l => `<span class="ln">${l}</span>`).join('');
 }
 
@@ -872,6 +885,7 @@ async function fill(r, el) {
   el.refresh = () => { if (el.isConnected) el.querySelector('.why').innerHTML = sentence(r) };
   themeFor(c).then(el.refresh);
   wireLinks(el, await lookup(c.name, pick.title));
+  if (!keysOn()) return;
   const f = await featFor(c.name, pick.title);
   if (f) { c.feat = { title: pick.title, ...f }; el.refresh(); if (f.spotify && el.isConnected) el.querySelector('.sp').href = f.spotify }
 }
@@ -945,6 +959,26 @@ const ensureFeats = (list, tick) => Promise.all(list.map(async r => {
   }
   tick?.();
 }));
+// key & BPM: off unless asked for. it's for mixing, and it's a lot of lookups.
+// remembered across digs
+const keysOn = () => localStorage.getItem('deepcut:keys') === '1';
+function setKeys(on) {
+  localStorage.setItem('deepcut:keys', on ? '1' : '0'); $('#keysOn').checked = on;
+  if (!on && sortBy !== 'fit') sortBy = 'fit';
+  paintKeysToggle();
+  if (on && shownPl && !plFeat.length) loadKeys(shownPl).catch(() => { });
+  if (model) rerank();
+  if (view === 'kept') renderKept();
+}
+function paintKeysToggle() {
+  const on = keysOn();
+  $('#keysOn').checked = on;
+  $('#keysOut').textContent = on ? 'Camelot key and tempo on each song, and what it mixes into' : 'off. Turn on to see each song\'s key and tempo, for mixing';
+  $('.sorts').hidden = !on;
+  for (const el of document.querySelectorAll('.kb')) el.hidden = !on;
+  paintCtl();
+}
+$('#keysOn').onchange = () => setKeys($('#keysOn').checked);
 function paintSorts() {
   paintCtl();
   for (const b of document.querySelectorAll('.sorts .tab')) b.setAttribute('aria-pressed', b.dataset.sort === sortBy);
@@ -1059,7 +1093,7 @@ function paintSettings() {
 function renderKept() {
   paintSpotify();
   const box = $('#keptRows'); box.innerHTML = ''; $('#setsum').textContent = '';
-  $('.keptbar.order').hidden = keep.size < 3;
+  $('.keptbar.order').hidden = keep.size < 3 || !keysOn();
   if (!keep.size) { box.innerHTML = '<div class="empty"><p>Nothing kept yet. Press keep on a song and it lands here, ready to order for a mix or save to Spotify.</p></div>'; return }
   const list = [...keep], els = [];
   list.forEach(([key, k], i) => {
@@ -1085,7 +1119,7 @@ function renderKept() {
     lookup(k.artist, k.title).then(info => wireLinks(el, info));
   });
   // each song's key, then how it runs into the next one in this order
-  Promise.all(list.map(([, k]) => featFor(k.artist, k.title))).then(fs => {
+  if (keysOn()) Promise.all(list.map(([, k]) => featFor(k.artist, k.title))).then(fs => {
     if (!els[0]?.isConnected) return;
     let clean = 0, known = 0;
     fs.forEach((f, i) => {
@@ -1223,7 +1257,7 @@ $('#clearkept').onclick = () => { keep.clear(); rerank(); go('picks') };
 function paintCtl() {
   const aim = aimListeners(+$('#niche').value / 100), r = Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3);
   const sortName = { fit: 'best fit', mix: 'mixes with yours', tempo: 'by tempo', key: 'by key' }[sortBy];
-  $('#ctltext').textContent = [`around ${fmt(r)} listeners`, lyricsOn() ? 'lyrics on' : 'lyrics off', terms.length && `about ${terms.map(t => t.raw).join(', ')}`, sortName].filter(Boolean).join(' · ');
+  $('#ctltext').textContent = [`around ${fmt(r)} listeners`, lyricsOn() ? 'lyrics on' : 'lyrics off', terms.length && `about ${terms.map(t => t.raw).join(', ')}`, keysOn() && 'key & BPM', keysOn() && sortName].filter(Boolean).join(' · ');
 }
 $('#ctlsum').onclick = () => { const open = $('#controls').classList.toggle('open'); $('#ctlsum').setAttribute('aria-expanded', open); $('#ctlsum b').textContent = open ? 'done' : 'adjust' };
 function paintSliders() {
@@ -1291,7 +1325,56 @@ try {
   const old = localStorage.getItem('deepcut:last');
   fillStart(st || (old && /spotify|deezer/.test(parseSource(old)?.kind) ? { mode: 'pl', link: old } : { mode: 'pl' }));
 } catch { fillStart({ mode: 'pl' }) }
-paintSliders();
+/* ---------- tags ---------- */
+// a comma list as separate tags: comma or enter ends one, backspace takes the
+// last back, × removes one, drag to reorder, the same word twice is one tag.
+// the input itself stays (hidden) with the list as its value, so everything
+// that reads or sets .value keeps working
+function tagify(inp) {
+  const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const box = document.createElement('div'), typer = document.createElement('input');
+  box.className = 'tags'; typer.spellcheck = false; typer.placeholder = inp.placeholder;
+  typer.setAttribute('aria-label', inp.getAttribute('aria-label') || inp.closest('label')?.querySelector('span')?.textContent || 'words');
+  inp.after(box); box.append(typer); inp.hidden = true;
+  let tags = [], dragged = -1;
+  const split = v => String(v || '').split(',').map(w => w.trim()).filter(Boolean);
+  const add = ws => { for (const w of ws) if (!tags.some(t => t.toLowerCase() === w.toLowerCase())) tags.push(w) };
+  const write = () => proto.set.call(inp, [...tags, typer.value.trim()].filter(Boolean).join(', '));
+  const changed = () => { write(); paint(); inp.dispatchEvent(new Event('input')) };
+  function paint() {
+    box.querySelectorAll('.tag').forEach(t => t.remove());
+    tags.forEach((w, i) => {
+      const t = document.createElement('span'); t.className = 'tag'; t.draggable = true;
+      t.innerHTML = `${esc(w)}<button type="button" aria-label="remove ${esc(w)}">×</button>`;
+      t.querySelector('button').onclick = e => { e.stopPropagation(); tags.splice(i, 1); changed(); typer.focus() };
+      t.ondragstart = e => { dragged = i; t.classList.add('drag'); e.dataTransfer.effectAllowed = 'move' };
+      t.ondragend = () => t.classList.remove('drag');
+      t.ondragover = e => e.preventDefault();
+      t.ondrop = e => { e.preventDefault(); if (dragged < 0 || dragged === i) return; const [m] = tags.splice(dragged, 1); tags.splice(i, 0, m); dragged = -1; changed() };
+      box.insertBefore(t, typer);
+    });
+    typer.placeholder = tags.length ? '' : inp.placeholder;
+  }
+  Object.defineProperty(inp, 'value', { configurable: true, get: () => proto.get.call(inp), set: v => { tags = []; add(split(v)); typer.value = ''; write(); paint() } });
+  typer.addEventListener('input', () => {
+    if (typer.value.includes(',')) { const parts = typer.value.split(','); typer.value = parts.pop().trimStart(); add(split(parts.join(','))); }
+    changed();
+  });
+  typer.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && typer.value.trim()) { e.preventDefault(); add(split(typer.value)); typer.value = ''; changed(); inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) }
+    else if (e.key === 'Enter') inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    else if (e.key === 'Backspace' && !typer.value && tags.length) { e.preventDefault(); typer.value = tags.pop(); changed() }
+  });
+  typer.addEventListener('blur', () => { if (typer.value.trim()) { add(split(typer.value)); typer.value = ''; changed() } });
+  box.addEventListener('click', e => { if (e.target === box) typer.focus() });
+  // a label click should land in the typing box, not the hidden input
+  inp.closest('label')?.addEventListener('click', e => { if (!box.contains(e.target)) { e.preventDefault(); typer.focus() } });
+  inp.focus = () => typer.focus();
+  paint();
+}
+for (const id of ['vibes', 'lyrWords', 'kw']) tagify($('#' + id));
+
+paintSliders(); paintKeysToggle();
 checkKey();
 go('new');
 </script>
