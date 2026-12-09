@@ -37,8 +37,8 @@ async function cacheGet(url) {
   return t;
 }
 
-async function webGet(url) {
-  if (CACHE_URL && (mode === 'web' || localStorage.getItem('deepcut:viacache'))) { const t = await cacheGet(url); if (t !== undefined) return t }
+async function webGet(url, { fresh } = {}) {
+  if (!fresh && CACHE_URL && (mode === 'web' || localStorage.getItem('deepcut:viacache'))) { const t = await cacheGet(url); if (t !== undefined) return t }
   const u = new URL(url);
   if (u.host === 'api.deezer.com') return jsonp(u);
   if (u.host === 'ws.audioscrobbler.com') {
@@ -59,7 +59,7 @@ async function previewGet(url) {
 }
 
 // in the preview, localStorage deepcut:viacache = 1 tries the shared cache first
-export const get = mode === 'app' ? url => invoke('http_get', { url }) : mode === 'preview' ? (url => CACHE_URL && localStorage.getItem('deepcut:viacache') ? webGet(url) : previewGet(url)) : webGet;
+export const get = mode === 'app' ? url => invoke('http_get', { url }) : mode === 'preview' ? ((url, o) => CACHE_URL && localStorage.getItem('deepcut:viacache') ? webGet(url, o) : previewGet(url)) : webGet;
 
 export const api = mode === 'app' ? {
   status: () => invoke('status'), setKey: key => invoke('set_key', { key }), open: url => invoke('open_external', { url }),

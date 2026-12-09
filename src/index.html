@@ -808,7 +808,7 @@ function wireLinks(el, info) {
   const sp = el.querySelector('.sp'); sp.href = info.spotify; sp.hidden = false;
   if (info.deezer) { const dz = el.querySelector('.dz'); dz.href = info.deezer; dz.hidden = false }
   if (info.cover) { const img = el.querySelector('img'); img.src = info.cover; img.hidden = false }
-  if (info.preview) { const b = el.querySelector('.play'); b.hidden = false; b.onclick = () => playToggle(b, info.preview) }
+  if (info.preview) { const b = el.querySelector('.play'); b.hidden = false; b.onclick = async () => playToggle(b, await previewOf(info)) }
 }
 
 // "32k listeners. Close to Collide, Kidneythieves and 3 more of yours. Lyrics share the body, death."
@@ -1267,6 +1267,14 @@ $('#newonly').onchange = () => rerankWithThemes(true);
 
 /* ---------- audio ---------- */
 const audio = $('#audio'); let playing = null;
+// deezer's preview links stop working about 15 minutes after they're handed
+// out, and saved answers keep the old one: ask deezer again when it's stale
+const stale = url => { const m = /exp=(\d+)/.exec(url || ''); return !!m && +m[1] * 1000 < Date.now() + 30000 };
+async function previewOf(info) {
+  if (!stale(info.preview) || !info.deezerId) return info.preview;
+  try { const t = JSON.parse(await get('https://api.deezer.com/track/' + info.deezerId, { fresh: true })); if (t?.preview) info.preview = t.preview } catch { }
+  return info.preview;
+}
 function playToggle(btn, url) {
   if (playing === btn && !audio.paused) { audio.pause(); return }
   if (playing) { playing.classList.remove('on'); playing.innerHTML = PLAY }
