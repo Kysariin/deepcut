@@ -42,12 +42,16 @@ export function featureBatcher(client) {
   return id => new Promise(ok => {
     if (!id) return ok(null);
     (waiting.get(id) || waiting.set(id, []).get(id)).push(ok);
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
+    // songs come in one by one as their deezer lookups finish: wait a moment
+    // to gather more (one request for many), but send at once when it's full
+    const flush = async () => {
+      clearTimeout(timer); timer = null;
       const batch = waiting; waiting = new Map();
       const got = await features(client, [...batch.keys()]).catch(() => new Map());
       for (const [k, oks] of batch) for (const f of oks) f(got.get(k) || null);
-    }, 40);
+    };
+    if (waiting.size >= 40) flush();
+    else if (!timer) timer = setTimeout(flush, 250);
   });
 }
 

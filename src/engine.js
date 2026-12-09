@@ -120,10 +120,12 @@ function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) 
 
 /* ---------- fetching helpers ---------- */
 
+// n at a time. low-priority work (your playlist's own songs' keys) waits
+// behind everything else, so the picks on screen come first
 function pool(n) {
-  let active = 0; const q = [];
-  const next = () => { if (active >= n || !q.length) return; active++; const [f, ok, no] = q.shift(); f().then(ok, no).finally(() => { active--; next() }) };
-  return f => new Promise((ok, no) => { q.push([f, ok, no]); next() });
+  let active = 0; const hi = [], lo = [];
+  const next = () => { if (active >= n) return; const job = hi.shift() || lo.shift(); if (!job) return; active++; const [f, ok, no] = job; f().then(ok, no).finally(() => { active--; next() }) };
+  return (f, low) => new Promise((ok, no) => { (low ? lo : hi).push([f, ok, no]); next() });
 }
 
 export function makeClient(get, { concurrency = 8 } = {}) {
@@ -133,11 +135,11 @@ export function makeClient(get, { concurrency = 8 } = {}) {
   const pools = { dz: pool(5), lfm: pool(concurrency), other: pool(6) };
   const poolOf = url => url.startsWith(DZ) ? pools.dz : url.startsWith(LFM) ? pools.lfm : pools.other;
   // memory first, then what earlier runs saved, then the network
-  const json = url => {
+  const json = (url, low) => {
     if (!cache.has(url)) cache.set(url, (async () => {
       const saved = await cacheGet(url);
       if (saved !== undefined) return saved;
-      const d = await poolOf(url)(() => get(url)).then(t => JSON.parse(t)).catch(() => null);
+      const d = await poolOf(url)(() => get(url), low).then(t => JSON.parse(t)).catch(() => null);
       if (d && !d.error) cacheSet(url, d, ttlOf(url));
       return d;
     })());
@@ -146,17 +148,20 @@ export function makeClient(get, { concurrency = 8 } = {}) {
   const lfm = (method, params) => json(LFM + new URLSearchParams({ method, autocorrect: '1', ...params })).then(d => (d && !d.error) ? d : null);
   // deezer allows about 50 requests per 5 seconds and answers "quota" past that:
   // wait and ask again instead of remembering the refusal
-  const dz = async (path, params = {}) => {
+  const dz = async (path, params = {}, low) => {
     const url = DZ + path + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '');
     for (let tries = 0; ; tries++) {
-      const d = await json(url);
+      const d = await json(url, low);
       if (d && !d.error) return d;
       if (tries >= 4 || !(d?.error?.code === 4 || d === null)) return null;
       cache.delete(url);
       await new Promise(r => setTimeout(r, 1200 * (tries + 1)));
     }
   };
-  return { lfm, dz, json, get };
+  const client = { lfm, dz, json, get };
+  // the same, at low priority
+  client.low = { ...client, dz: (path, params) => dz(path, params, true) };
+  return client;
 }
 
 const arr = x => x == null ? [] : Array.isArray(x) ? x : [x];
@@ -179,7 +184,9 @@ export async function gather(pl, client, onProgress = () => {}) {
     if (t.artists[0]) have.add(trackKey(t.artists[0], t.title));
   }
   const seedList = [...seeds.entries()].sort((a, b) => b[1].w - a[1].w).slice(0, 40);
-  const seedTracks = pl.tracks.filter(t => t.artists[0]).slice(0, 60);
+  // 40 songs, spread across the playlist rather than just its start
+  const named = pl.tracks.filter(t => t.artists[0]), step = Math.max(1, named.length / 40);
+  const seedTracks = Array.from({ length: Math.min(40, named.length) }, (_, i) => named[Math.floor(i * step)]);
 
   const cands = new Map(); // norm artist -> candidate
   const cand = name => {
@@ -190,11 +197,16 @@ export async function gather(pl, client, onProgress = () => {}) {
   const credit = (c, seedName, amount) => c.via.set(seedName, (c.via.get(seedName) || 0) + amount);
   const tagProfile = new Map();
 
-  let done = 0; const total = seedList.length * 3 + seedTracks.length;
+  // deezer's related artists only for the 20 strongest: it allows ~10 requests
+  // a second, and last.fm already covers the rest
+  const dzSeeds = new Set(seedList.slice(0, 20).map(([k]) => k));
+  // the playlist's sound (its tags) settles after the 24 strongest artists
+  const tagSeeds = new Set(seedList.slice(0, 24).map(([k]) => k));
+  let done = 0; const total = seedList.length + tagSeeds.size + dzSeeds.size + seedTracks.length;
   const tick = label => onProgress(++done / total, label);
 
-  const jobs = [];
-  for (const [, s] of seedList) {
+  const jobs = [], dzJobs = [];
+  for (const [key, s] of seedList) {
     jobs.push(lfm('artist.getsimilar', { artist: s.name, limit: '60' }).then(d => {
       for (const a of arr(d?.similarartists?.artist)) {
         const m = +a.match || 0; if (m <= 0) continue;
@@ -202,7 +214,7 @@ export async function gather(pl, client, onProgress = () => {}) {
       }
       tick(s.name);
     }));
-    jobs.push(lfm('artist.gettoptags', { artist: s.name }).then(d => {
+    if (tagSeeds.has(key)) jobs.push(lfm('artist.gettoptags', { artist: s.name }).then(d => {
       const tags = arr(d?.toptags?.tag).slice(0, 15);
       for (const t of tags) {
         const n = norm(t.name); if (!goodTag(n)) continue;
@@ -210,7 +222,7 @@ export async function gather(pl, client, onProgress = () => {}) {
       }
       tick(s.name);
     }));
-    jobs.push(dz('search/artist', { q: s.name, limit: '3' }).then(async d => {
+    if (dzSeeds.has(key)) dzJobs.push(dz('search/artist', { q: s.name, limit: '3' }).then(async d => {
       const hit = arr(d?.data).find(a => sameArtist(a.name, s.name));
       if (hit) {
         const r = await dz(`artist/${hit.id}/related`, { limit: '25' });
@@ -235,10 +247,13 @@ export async function gather(pl, client, onProgress = () => {}) {
       tick(t.title);
     }));
   }
+  // last.fm is the backbone, so wait for all of it; deezer gets two more
+  // seconds after that, and whatever's still out is left behind
   await Promise.all(jobs);
+  await Promise.race([Promise.all(dzJobs), new Promise(ok => setTimeout(ok, 2000))]);
 
   // second pass: listeners and tags for the strongest candidates
-  const pre = [...cands.values()].map(c => ({ c, b: base(c) })).sort((a, b) => b.b - a.b).slice(0, 140).map(x => x.c);
+  const pre = [...cands.values()].map(c => ({ c, b: base(c) })).sort((a, b) => b.b - a.b).slice(0, 110).map(x => x.c);
   let d2 = 0;
   await Promise.all(pre.map(c => artistInfo(lfm, c).then(() => onProgress(++d2 / pre.length, c.name, 2))));
 

@@ -137,8 +137,12 @@ export function makeLyrics(get, store = globalThis.localStorage) {
 
 export async function playlistThemes(pl, lyrics, onProgress = () => {}) {
   let done = 0;
-  const docs = (await Promise.all(pl.tracks.filter(t => t.artists[0]).slice(0, 40).map(async t => {
-    const l = await lyrics(t.artists[0], t.title); onProgress(++done / pl.tracks.length, t.title);
+  // 24 songs spread across the playlist are enough to tell what it's about,
+  // and lrclib only takes a few requests a second
+  const named = pl.tracks.filter(t => t.artists[0]), step = Math.max(1, named.length / 24);
+  const sample = Array.from({ length: Math.min(24, named.length) }, (_, i) => named[Math.floor(i * step)]);
+  const docs = (await Promise.all(sample.map(async t => {
+    const l = await lyrics(t.artists[0], t.title); onProgress(++done / sample.length, t.title, done, sample.length);
     return l?.text ? analyse(l.text) : null;
   }))).filter(d => d && d.n > 15);
 
@@ -149,7 +153,7 @@ export async function playlistThemes(pl, lyrics, onProgress = () => {}) {
   const th = new Map(); for (const d of docs) for (const [k, v] of d.th) th.set(k, (th.get(k) || 0) + v / docs.length);
 
   return {
-    count: docs.length, total: Math.min(40, pl.tracks.length),
+    count: docs.length, total: sample.length,
     th: unit(th), words: unit(words),
     top: [...th].sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]),
     topWords: [...df].filter(([t, n]) => n >= 3 && t.length > 3).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0]),

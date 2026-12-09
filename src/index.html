@@ -557,6 +557,8 @@ $('#form').onsubmit = async e => {
     const pl = src.kind === 'spotify' && mode === 'web' ? await spotify.loadSpotify(src) : await loadPlaylist(src, get);
     localStorage.setItem('deepcut:start', JSON.stringify(st));
     showPlaylist(pl); remember(pl, st);
+    // your songs' keys start now, at low priority: deezer is free while last.fm works
+    loadKeys(pl).catch(() => { });
     status('Asking Last.fm and Deezer who sounds close.');
     model = await gather(pl, client, (f, label, phase) => {
       prog(phase === 2 ? 0.75 + f * 0.25 : 0.05 + f * 0.7);
@@ -573,7 +575,6 @@ $('#form').onsubmit = async e => {
       if (pl.loose.length) { $('#kw').value = [...new Set([...parseWords($('#kw').value).map(t => t.raw), ...pl.loose])].join(', '); terms = parseWords($('#kw').value) }
     }
     go('picks'); rerankWithThemes(true, false); maybeDeepen();
-    loadKeys(pl).catch(() => { });
     prog(null); status('');
     // lyrics read in the background, so a new dig can start any time
     if ($('#lyrOn').checked) loadLyrics().catch(oops);
@@ -581,7 +582,9 @@ $('#form').onsubmit = async e => {
   finally { digging = false; $('#dig').disabled = false; prog(null) }
 };
 
+let shownPl = null;
 function showPlaylist(pl) {
+  shownPl = pl;
   moveFrom = null; $('#nicheDelta').textContent = ''; $('#lyrDelta').textContent = '';
   $('#needkey').hidden = true; go('picks');
   $('#cover').hidden = !pl.cover; if (pl.cover) $('#cover').src = pl.cover;
@@ -605,11 +608,12 @@ $('#form').addEventListener('keydown', e => { if (e.key === 'Escape' && model) g
 async function loadKeys(pl) {
   const idOf = t => t.isrc || (t.uri || '').split(':')[2];
   const got = await features(client, pl.tracks.map(idOf).filter(Boolean));
-  if (model?.playlist !== pl) return;
+  if (shownPl !== pl) return;
   // songs with no id (a list built from words) go through deezer, like the picks do
-  const bare = pl.tracks.filter(t => !idOf(t)).slice(0, 60);
-  const viaDz = new Map(await Promise.all(bare.map(async t => [t, await featFor(t.artists[0], t.title)])));
-  if (model?.playlist !== pl) return;
+  // 30 is plenty to see what a pick mixes with, and they wait behind the picks
+  const bare = pl.tracks.filter(t => !idOf(t)).slice(0, 30);
+  const viaDz = new Map(await Promise.all(bare.map(async t => [t, await featFor(t.artists[0], t.title, true)])));
+  if (shownPl !== pl) return;
   plFeat = pl.tracks.map(t => ({ title: t.title, ...(got.get(idOf(t)) || viaDz.get(t)) })).filter(f => f.cam || f.bpm);
   paintKeys();
   for (const el of document.querySelectorAll('#rows .row')) el.refresh?.();
@@ -618,7 +622,7 @@ async function loadKeys(pl) {
 function paintKeys() {
   const n = new Map(); for (const f of plFeat) if (f.cam) n.set(f.cam.code, (n.get(f.cam.code) || 0) + 1);
   const top = [...n].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, c]) => `${k} (${c})`);
-  $('#dKeys').textContent = top.length ? `${top.join(', ')}. Found for ${plFeat.length} of ${model?.playlist.tracks.length ?? '?'} songs.` : '–';
+  $('#dKeys').textContent = top.length ? `${top.join(', ')}. Found for ${plFeat.length} of ${shownPl?.tracks.length ?? '?'} songs.` : '–';
   const b = plFeat.map(f => f.bpm).filter(Boolean).sort((x, y) => x - y);
   paintSorts();
   // the playlist's songs in wheel order, to see what a pick would sit next to
@@ -628,12 +632,12 @@ function paintKeys() {
 }
 let fb = null; const featureOf = id => (fb ??= featureBatcher(client))(id);
 const feats = new Map(); // "artist\0title" -> promise of {cam, bpm, spotify}
-function featFor(artist, title) {
+function featFor(artist, title, low) {
   const k = artist + '\0' + title;
   if (!feats.has(k)) feats.set(k, (async () => {
-    const info = await lookup(artist, title);
+    const info = await lookup(artist, title, low);
     if (!info?.deezerId) return null;
-    const t = await client.dz('track/' + info.deezerId);
+    const t = await client.dz('track/' + info.deezerId, {}, low);
     const f = t?.isrc ? await featureOf(t.isrc) : null;
     return f || (t?.bpm > 0 ? { bpm: Math.round(t.bpm) } : null);
   })().catch(() => null));
@@ -657,8 +661,8 @@ function mixLine(f) {
 async function loadLyrics() {
   const m = model, still = () => model === m && !digging; // stop if another dig started
   if (!lyrProfile) {
-    busy('lyrics', "Reading the playlist's lyrics.");
-    const p = await playlistThemes(m.playlist, lyrics, (f, label) => { if (still()) busy('lyrics', `Reading lyrics: ${label}.`) }).finally(() => idle('lyrics'));
+    busy('lyrics', "Reading your playlist's lyrics in the background.");
+    const p = await playlistThemes(m.playlist, lyrics, (f, label, i, n) => { if (still()) busy('lyrics', `Reading your playlist's lyrics in the background, ${i} of ${n}.`) }).finally(() => idle('lyrics'));
     if (model !== m) return;
     lyrProfile = p; updateLyrics();
   }
@@ -725,12 +729,16 @@ async function rerankInner(k) {
   settle(t0, before); idle(k);
   // then lyrics, which are slower (lrclib asks for patience): read in the
   // background, the order updates once they're in
+  // only the songs on screen, unless your own words are looking for matches
+  // further down. lrclib takes a few requests a second, so fewer is faster
   if (!wantLyrics()) return;
-  busy('lyr' + run, "Reading the picks' lyrics.");
+  const ln = terms.length ? Math.max(40, shown) : shown;
   try {
     t0 = Date.now(); before = rows.slice(0, shown).map(r => r.c.key).join();
-    for (let round = 0; round < 2; round++) {
-      await ensureThemes(rank(model, opts()).slice(0, n));
+    for (let round = 0; round < (terms.length ? 2 : 1); round++) {
+      const list = rank(model, opts()).slice(0, ln);
+      let got = 0; const say = () => busy('lyr' + run, `Reading the picks' lyrics in the background, ${got} of ${list.length}.`);
+      say(); await Promise.all(list.map(r => themeFor(r.c).catch(() => { }).then(() => { got++; if (run === themeRun) say() })));
       if (run !== themeRun) return;
     }
     settle(t0, before);
@@ -791,7 +799,7 @@ $('#more').onclick = async () => {
 const PLAY = '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M7 4.8v10.4L15.4 10z"/></svg>';
 const PAUSE = '<svg viewBox="0 0 20 20" fill="currentColor"><rect x="5.5" y="4.5" width="3" height="11" rx="1"/><rect x="11.5" y="4.5" width="3" height="11" rx="1"/></svg>';
 const looks = new Map(); // "artist\0title" -> promise of deezer lookup
-const lookup = (artist, title) => { const k = artist + '\0' + title; if (!looks.has(k)) looks.set(k, lookupTrack(client, artist, title).catch(() => null)); return looks.get(k) };
+const lookup = (artist, title, low) => { const k = artist + '\0' + title; if (!looks.has(k)) looks.set(k, lookupTrack(low ? client.low : client, artist, title).catch(() => null)); return looks.get(k) };
 function wireLinks(el, info) {
   if (!info || !el.isConnected) return;
   const sp = el.querySelector('.sp'); sp.href = info.spotify; sp.hidden = false;
