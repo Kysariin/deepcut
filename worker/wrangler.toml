@@ -1,0 +1,17 @@
+# deepcut's shared cache. deploy from the deepcut folder: npm run cache:deploy
+
+name = "deepcut-cache"
+main = "index.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://kysariin.github.io,http://localhost:8791,http://localhost:8792"
+
+# a dig from scratch is a few hundred requests in a few seconds
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "2001"
+
+  [ratelimits.simple]
+  limit = 1500
+  period = 60

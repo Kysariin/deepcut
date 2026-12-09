@@ -429,13 +429,16 @@ const prog = f => { $('#prog').classList.toggle('on', f != null); if (f != null)
 // background work: while any runs, the bar under the form runs and the status
 // says what it is. stale: the rows on screen are about to change
 const work = new Map(); // key -> {label, stale}
+let busyText = false;
 function busy(key, label, stale) { work.set(key, { label, stale }); paintBusy() }
 function idle(key) { work.delete(key); paintBusy() }
 function paintBusy() {
   const on = work.size > 0 && !$('#prog').classList.contains('on');
   $('#prog').classList.toggle('wait', on);
   $('#rows').classList.toggle('stale', [...work.values()].some(w => w.stale));
-  if (!digging) status(on ? [...work.values()].at(-1).label : '');
+  // only clear what it put there, so a note from the dig stays
+  if (digging) return;
+  if (on) { status([...work.values()].at(-1).label); busyText = true } else if (busyText) { status(''); busyText = false }
 }
 
 /* ---------- window ---------- */
@@ -570,13 +573,12 @@ $('#form').onsubmit = async e => {
     if (st.lyr) { $('#kw').value = st.lyr; terms = parseWords(st.lyr) }
     if (pendingNiche != null) { $('#niche').value = pendingNiche; pendingNiche = null; paintSliders() }
     if (pl.fromWords && fresh) {
-      // a list built from words: its starting songs' artists are fair picks too,
-      // and words that weren't genres or vibes go to the lyrics filter
+      // a list built from words: its starting songs' artists are fair picks too
       $('#newonly').checked = false;
-      if (pl.loose.length) { $('#kw').value = [...new Set([...parseWords($('#kw').value).map(t => t.raw), ...pl.loose])].join(', '); terms = parseWords($('#kw').value) }
+      // words last.fm doesn't know as a genre or vibe: said, not quietly turned into a lyrics search
     }
     go('picks'); rerankWithThemes(true, false); maybeDeepen();
-    prog(null); status('');
+    prog(null); status(pl.loose?.length ? `Last.fm doesn't know ${pl.loose.map(w => `“${w}”`).join(', ')} as a genre or vibe, so ${pl.loose.length > 1 ? 'they were' : 'it was'} left out. To look for ${pl.loose.length > 1 ? 'them' : 'it'} in lyrics, add ${pl.loose.length > 1 ? 'them' : 'it'} under lyrics about.` : '');
     // lyrics read in the background, so a new dig can start any time
     if ($('#lyrOn').checked) loadLyrics().catch(oops);
   } catch (err) { oops(err) }

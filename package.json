@@ -5,9 +5,11 @@
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build --no-bundle",
-    "installer": "tauri build"
+    "installer": "tauri build",
+    "cache:deploy": "wrangler deploy --config worker/wrangler.toml"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.0"
+    "@tauri-apps/cli": "^2.13.0",
+    "wrangler": "^4.172.1"
   }
 }

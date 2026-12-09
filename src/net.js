@@ -4,7 +4,7 @@
 //   a plain web page (github pages): straight to each service, deezer by
 //   jsonp. spotify playlists are read through spotify's own api (spotify.js)
 
-import { LASTFM_KEY } from './config.js';
+import { LASTFM_KEY, CACHE_URL } from './config.js';
 
 const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : null;
@@ -26,7 +26,19 @@ function jsonp(url) {
   });
 }
 
+// through the shared cache when there is one. an answer from the service
+// itself (even an error) is final; the cache being unreachable or busy isn't
+async function cacheGet(url) {
+  let r; try { r = await fetch(CACHE_URL + '?url=' + encodeURIComponent(url)) } catch { return undefined }
+  const t = await r.text();
+  // refused, busy, or the service didn't answer cloudflare (reccobeats sometimes won't): go direct
+  if (r.status === 403 || r.status >= 500 || (r.status === 429 && /slow down/.test(t))) return undefined;
+  if (!r.ok) throw new Error(`${new URL(url).host} said ${r.status}`);
+  return t;
+}
+
 async function webGet(url) {
+  if (CACHE_URL && (mode === 'web' || localStorage.getItem('deepcut:viacache'))) { const t = await cacheGet(url); if (t !== undefined) return t }
   const u = new URL(url);
   if (u.host === 'api.deezer.com') return jsonp(u);
   if (u.host === 'ws.audioscrobbler.com') {
@@ -46,14 +58,16 @@ async function previewGet(url) {
   if (!r.ok) throw new Error(t); return t;
 }
 
-export const get = mode === 'app' ? url => invoke('http_get', { url }) : mode === 'preview' ? previewGet : webGet;
+// in the preview, localStorage deepcut:viacache = 1 tries the shared cache first
+export const get = mode === 'app' ? url => invoke('http_get', { url }) : mode === 'preview' ? (url => CACHE_URL && localStorage.getItem('deepcut:viacache') ? webGet(url) : previewGet(url)) : webGet;
 
 export const api = mode === 'app' ? {
   status: () => invoke('status'), setKey: key => invoke('set_key', { key }), open: url => invoke('open_external', { url }),
 } : mode === 'preview' ? {
   status: () => fetch('/status').then(r => r.json()), setKey: async () => { throw new Error('Set LASTFM_API_KEY for the preview server.') }, open: url => window.open(url, '_blank'),
 } : {
-  status: async () => ({ has_key: validKey(localStorage.getItem(KEY) || LASTFM_KEY) }),
+  // the shared cache brings its own last.fm key
+  status: async () => ({ has_key: !!CACHE_URL || validKey(localStorage.getItem(KEY) || LASTFM_KEY) }),
   setKey: async key => {
     key = key.trim();
     if (key && !validKey(key)) throw new Error("that doesn't look like a last.fm api key (32 hex characters)");

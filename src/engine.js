@@ -69,15 +69,20 @@ export function parseSource(input) {
 // words last.fm doesn't know as tags come back as `loose`, for the lyrics filter
 async function fromWords(src, get) {
   const per = src.tracks.length ? 8 : 25;
+  // null: last.fm didn't answer (asked twice), which isn't the same as not knowing the word
   const lists = await Promise.all(src.words.map(async w => {
-    try { return arr(JSON.parse(await get(LFM + new URLSearchParams({ method: 'tag.gettoptracks', tag: w, limit: String(per) })))?.tracks?.track) }
-    catch { return [] }
+    for (let tries = 0; tries < 2; tries++) {
+      try { const d = JSON.parse(await get(LFM + new URLSearchParams({ method: 'tag.gettoptracks', tag: w, limit: String(per) }))); if (!d?.error) return arr(d?.tracks?.track) }
+      catch { }
+      await new Promise(r => setTimeout(r, 600));
+    }
+    return null;
   }));
-  const tags = src.words.filter((w, i) => lists[i].length >= 5), loose = src.words.filter((w, i) => lists[i].length < 5);
+  const tags = src.words.filter((w, i) => lists[i]?.length >= 5), loose = src.words.filter((w, i) => lists[i] && lists[i].length < 5);
   const seen = new Set(), tracks = [];
   const add = t => { const k = trackKey(t.artists[0] || '', t.title); if (t.artists[0] && !seen.has(k)) { seen.add(k); tracks.push(t) } };
   src.tracks.forEach(add);
-  for (let i = 0; i < per; i++) lists.forEach(l => { if (l.length >= 5 && l[i]) add({ title: l[i].name, artists: [l[i].artist?.name].filter(Boolean) }) });
+  for (let i = 0; i < per; i++) lists.forEach(l => { if (l?.length >= 5 && l[i]) add({ title: l[i].name, artists: [l[i].artist?.name].filter(Boolean) }) });
   if (!tracks.length) throw new Error(`Last.fm doesn't know ${src.words.join(', ')} as a genre or vibe. Try another word, or add a song or two as artist – title.`);
   const name = [...(tags.length ? tags : src.words)].join(', ') + (src.tracks.length ? ` + ${src.tracks.length} song${src.tracks.length > 1 ? 's' : ''}` : '');
   return { id: 'words:' + hash(src.words.join(',') + '|' + src.tracks.map(t => t.artists[0] + t.title).join('|')), name, owner: '', cover: '', tracks, tags, loose, fromWords: true };
