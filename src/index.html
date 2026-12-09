@@ -384,7 +384,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt class="kb">Tempo</dt><dd class="kb" id="dTempo">–</dd>
         <dt class="kb">Your songs by key</dt><dd class="kb"><ol class="keyed" id="dSongs"></ol></dd>
         <dt>Picks right now</dt><dd id="dTypical"></dd>
-        <dt>Artists on the playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
+        <dt id="dOwnArtists">Artists on your playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
       </dl>
     </div>
     <section class="page" id="recentView" hidden>
@@ -679,8 +679,8 @@ function mixLine(f) {
 async function loadLyrics() {
   const m = model, still = () => model === m && !digging; // stop if another dig started
   if (!lyrProfile) {
-    busy('lyrics', "Reading your playlist's lyrics in the background.");
-    const p = await playlistThemes(m.playlist, lyrics, (f, label, i, n) => { if (still()) busy('lyrics', `Reading your playlist's lyrics in the background, ${i} of ${n}.`) }).finally(() => idle('lyrics'));
+    busy('lyrics', `Reading the lyrics of ${plNoun()} in the background.`);
+    const p = await playlistThemes(m.playlist, lyrics, (f, label, i, n) => { if (still()) busy('lyrics', `Reading the lyrics of ${plNoun()} in the background, ${i} of ${n}.`) }).finally(() => idle('lyrics'));
     if (model !== m) return;
     lyrProfile = p; updateLyrics();
   }
@@ -829,7 +829,9 @@ function wireLinks(el, info) {
 // "32k listeners. Close to Collide, Kidneythieves and 3 more of yours. Lyrics share the body, death."
 // "A, B and 5 more artists on your playlist". a list made from genres or
 // vibes isn't a playlist of yours, so it's "the starting list" there
-const onPl = () => model?.playlist.fromWords ? 'in the starting list' : 'on your playlist';
+const fromWords = () => !!(model?.playlist || shownPl)?.fromWords;
+const plNoun = () => fromWords() ? 'the starting list' : 'your playlist';
+const onPl = () => fromWords() ? 'in the starting list' : 'on your playlist';
 const names = (xs, more, unit) => {
   const all = xs.map(x => `<em>${esc(x)}</em>`);
   const list = more ? `${all.join(', ')} and ${more} more ${more === 1 ? unit.slice(0, -1) : unit}` : all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all.join('');
@@ -984,10 +986,11 @@ function setKeys(on) {
   if (view === 'kept') renderKept();
 }
 function paintKeysToggle() {
+  paintSorts();
   const on = keysOn();
   $('#keysOn').checked = on;
   const w = +$('#mixW').value / 100;
-  $('#keysOut').textContent = !on ? "off. Turn on to see each song's key and tempo, and favor songs that mix with your playlist"
+  $('#keysOut').textContent = !on ? `off. Turn on to see each song's key and tempo, and favor songs that mix with ${plNoun()}`
     : !plFeat.length ? "finding your songs' keys first, then this works"
     : !w ? "key and tempo shown, but they don't change the order"
     : `songs that mix cleanly with a song ${onPl()} go up to ${(1 + 1.5 * w).toFixed(1)}×, ones that clash with every one go down`;
@@ -998,10 +1001,13 @@ function paintKeysToggle() {
 $('#keysOn').onchange = () => setKeys($('#keysOn').checked);
 function paintSorts() {
   paintCtl();
+  $('.sorts [data-sort=mix]').textContent = `mixes with ${plNoun()}`;
+  $('#mixW').setAttribute('aria-label', `how much mixing with ${plNoun()} counts`);
+  $('#dOwnArtists').textContent = fromWords() ? 'Artists in the starting list' : 'Artists on your playlist';
   for (const b of document.querySelectorAll('.sorts .tab')) b.setAttribute('aria-pressed', b.dataset.sort === sortBy);
   const mix = $('.sorts [data-sort=mix]');
   mix.disabled = !plFeat.length;
-  mix.title = plFeat.length ? '' : 'No keys found for your songs yet';
+  mix.title = plFeat.length ? '' : `No keys found for ${plNoun()} yet`;
 }
 let sortRun = 0;
 async function setSort(s) {
@@ -1273,7 +1279,7 @@ $('#clearkept').onclick = () => { keep.clear(); rerank(); go('picks') };
 // close lyric match (about twice the average) can move a song
 function paintCtl() {
   const aim = aimListeners(+$('#niche').value / 100), r = Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3);
-  const sortName = { fit: 'best fit', mix: 'mixes with your playlist', tempo: 'by tempo', key: 'by key' }[sortBy];
+  const sortName = { fit: 'best fit', mix: `mixes with ${plNoun()}`, tempo: 'by tempo', key: 'by key' }[sortBy];
   $('#ctltext').textContent = [`around ${fmt(r)} listeners`, lyricsOn() ? 'lyrics on' : 'lyrics off', terms.length && `about ${terms.map(t => t.raw).join(', ')}`, keysOn() && (mixWeight() ? 'mixing favored' : 'key & BPM shown'), keysOn() && sortName].filter(Boolean).join(' · ');
 }
 $('#ctlsum').onclick = () => { const open = $('#controls').classList.toggle('open'); $('#ctlsum').setAttribute('aria-expanded', open); $('#ctlsum b').textContent = open ? 'done' : 'adjust' };
@@ -1289,7 +1295,7 @@ function paintSliders() {
   const reading = on && model && !lyrProfile;
   $('#lyrW').disabled = !!reading;
   $('#lyrOut').textContent = $('#lyrOn').disabled ? 'not enough lyrics on this playlist to compare'
-    : !on ? 'off. Turn on to also rank by what the lyrics are about (takes longer)' : reading ? "reading your playlist's lyrics first, then this works"
+    : !on ? 'off. Turn on to also rank by what the lyrics are about (takes longer)' : reading ? `reading the lyrics of ${plNoun()} first, then this works`
     : `a close lyric match lifts a song up to ${lift.toFixed(1)}×`;
 }
 let slideT;
