@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>deepcut</title>
 <style>
 @font-face{font-family:"Cormorant Garamond";font-style:normal;font-weight:300;src:url(fonts/cormorant-garamond-latin-300-normal.woff2) format("woff2")}
@@ -211,6 +211,67 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .keyform input{flex:1;min-height:34px;border:0;border-bottom:1px solid var(--deep);background:transparent;outline:0;font-size:14px;color:var(--ink);user-select:text;text-align:center}
 .link{color:var(--iris)}
 .link:hover{color:var(--ink)}
+
+/* the controls fold into one line on small screens; on big ones the line hides */
+.ctlsum{display:none}
+.spform{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 16px;margin:0 6px 12px;padding:12px 14px;background:var(--panel);border:1px solid var(--rule);font-size:14px}
+.spform label.nm{flex:1 1 240px;display:flex;flex-direction:column;gap:2px;color:var(--muted);font-size:13px}
+.spform input[type=text]{border:0;border-bottom:1px solid var(--rule);background:transparent;outline:0;padding:5px 0;font-size:16px;color:var(--ink);caret-color:var(--iris);user-select:text}
+.spform input[type=text]:focus{border-bottom-color:var(--deep)}
+.spform .x{color:var(--muted)}
+@media (hover:none){.play{opacity:1;background:rgba(16,15,22,.2)}}
+
+/* phones: the page scrolls as one, the sections sit in a bar at the bottom */
+@media (max-width:640px){
+  html,body{height:auto}
+  body{overflow-y:auto;overflow-x:hidden;padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .app{height:auto;min-height:100%}
+  .list{overflow:visible;padding:4px 14px 24px}
+  .bar{padding:10px 14px 4px}
+  .bar h1{font-size:28px}
+  .nav{position:fixed;left:0;right:0;bottom:0;z-index:20;margin:0;flex-wrap:nowrap;justify-content:space-around;gap:0;background:var(--panel);border-top:1px solid var(--rule);padding:0 2px env(safe-area-inset-bottom)}
+  .nav .sep{display:none}
+  .nav button{flex:1;min-height:52px;padding:0 2px;border-bottom:0;border-top:2px solid transparent;font-size:13px;text-align:center}
+  .nav button[aria-current=page]{border-top-color:var(--iris);border-bottom-color:transparent;color:var(--ink)}
+  .nav .c{margin-left:3px}
+  .progress{position:fixed;top:0;left:0;right:0;margin:0;z-index:21;height:3px}
+  #status{margin:4px 14px 0}
+  .start{margin:4px 14px 0}
+  .start input,.about input,#key{font-size:16px}
+  #plLink{font-size:14px}
+  .startgo{flex-wrap:wrap;gap:8px 14px}
+  .go{min-height:44px;padding:8px 20px}
+  #hello{padding:24px 0 10px}
+  .empty{padding:40px 6px}
+  .head{padding:14px 0 10px}
+  .head h2{font-size:24px}
+  .ctlsum{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;text-align:left;color:var(--body);font-size:14px}
+  .ctlsum span{flex:1}
+  .ctlsum b{font-weight:400;color:var(--iris);white-space:nowrap}
+  .controls:not(.open)>:not(.ctlsum){display:none}
+  .controls{gap:12px}
+  .depth{flex-basis:100%;max-width:none}
+  input[type=range]{height:32px}
+  input[type=range]::-webkit-slider-thumb{width:22px;height:22px;margin-top:-10px}
+  .sorts{gap:0 16px}
+  .sorts .tab{min-height:40px}
+  .row{gap:12px;padding:14px 0 10px}
+  .art{width:52px;height:52px}
+  .info h3{font-size:21px}
+  .acts{gap:0 18px}
+  .act,.out a{min-height:40px;display:inline-flex;align-items:center}
+  .out{margin-left:0;gap:16px}
+  .keptbar{flex-wrap:wrap;gap:0 18px;padding:6px 0}
+  .keptbar button{min-height:40px}
+  .keptbar.order{padding-top:0}
+  #setsum{flex-basis:100%;margin-left:0}
+  .details{grid-template-columns:1fr;gap:2px;padding:10px 0}
+  .details dd{margin-bottom:12px}
+  .page{padding:6px 0 30px}
+  .recent li{padding:10px 0}
+  .recent .x{min-height:40px}
+  .spform{margin:0 0 12px}
+}
 </style>
 </head>
 <body>
@@ -264,7 +325,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         </div>
       </div>
       <div id="picksView">
-        <div class="controls">
+        <div class="controls" id="controls">
+          <button class="ctlsum" id="ctlsum" aria-expanded="false" aria-controls="controls"><span id="ctltext"></span><b>adjust</b></button>
           <div class="crow">
             <label class="depth">known <input type="range" id="niche" min="0" max="100" value="50" aria-label="how well known"> obscure</label>
             <span class="readout"><span id="nicheOut"></span> <span class="delta" id="nicheDelta"></span></span>
@@ -290,6 +352,12 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
       <div id="keptView" hidden>
         <div class="keptbar"><button id="copylist">copy list</button><button id="spsave">save to spotify</button><button id="spadd" hidden>add to this playlist</button><button class="x" id="clearkept">clear</button></div>
         <div class="keptbar order"><span>order for a mix</span><button data-order="smooth" title="the fewest key and tempo jumps overall">smoothest</button><button data-order="up" title="tempo climbs, keys stay close">build up</button><button data-order="down" title="tempo falls, keys stay close">wind down</button><span class="x" id="setsum"></span></div>
+        <form class="spform" id="spform" hidden>
+          <label class="nm">Playlist name <input type="text" id="spname" maxlength="100" spellcheck="false"></label>
+          <label class="check"><input type="checkbox" id="sppublic"> public</label>
+          <button class="go" type="submit" id="spgo">save</button>
+          <button class="x" type="button" id="spcancel">cancel</button>
+        </form>
         <p class="keptmsg" id="keptmsg" hidden></p>
         <div id="keptRows"></div>
       </div>
@@ -352,6 +420,9 @@ if (mode === 'web') $('#keywhere').textContent = "It's kept in this browser and 
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'm' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
+// what scrolls: the whole page on a phone, the list on a bigger screen
+const narrow = matchMedia('(max-width:640px)');
+const scroller = () => narrow.matches ? document.scrollingElement : $('#list');
 const status = (s, bad) => { const el = $('#status'); el.textContent = s || ''; el.classList.toggle('bad', !!bad) };
 const oops = e => status(String(e?.message || e).slice(0, 140), true);
 const prog = f => { $('#prog').classList.toggle('on', f != null); if (f != null) $('#prog i').style.width = (f * 100).toFixed(1) + '%'; paintBusy() };
@@ -501,7 +572,7 @@ $('#form').onsubmit = async e => {
       $('#newonly').checked = false;
       if (pl.loose.length) { $('#kw').value = [...new Set([...parseWords($('#kw').value).map(t => t.raw), ...pl.loose])].join(', '); terms = parseWords($('#kw').value) }
     }
-    go('picks'); rerankWithThemes(true); maybeDeepen();
+    go('picks'); rerankWithThemes(true, false); maybeDeepen();
     loadKeys(pl).catch(() => { });
     prog(null); status('');
     // lyrics read in the background, so a new dig can start any time
@@ -633,11 +704,11 @@ const ensureReach = list => Promise.all(list.map(r => pickTrack(model, r.c, clie
 const ensureThemes = list => Promise.all(list.map(r => themeFor(r.c).catch(() => { })));
 // after a change that alters picks: rank, then read any new picks' lyrics and rank again
 let themeRun = 0;
-async function rerankWithThemes(reset) {
+async function rerankWithThemes(reset, dim = reset) {
   rerank(reset); $('#resort').hidden = true;
   if (!model) return;
   const k = 'rerank' + themeRun; // each run its own key, so an old one finishing doesn't clear a new one
-  busy(k, 'Updating the picks.', reset);
+  busy(k, 'Updating the picks.', dim);
   try { await rerankInner(k) } finally { idle(k) }
 }
 async function rerankInner(k) {
@@ -668,7 +739,7 @@ async function rerankInner(k) {
 // a quick answer re-sorts on its own; a slow one waits for a click so the list doesn't move under you
 function settle(t0, before) {
   if (ranked().slice(0, shown).map(r => r.c.key).join() !== before) {
-    if (Date.now() - t0 < 6000 && $('#list').scrollTop < 40) rerank();
+    if (Date.now() - t0 < 6000 && scroller().scrollTop < 40) rerank();
     else $('#resort').hidden = false;
   } else render();
 }
@@ -677,12 +748,12 @@ let kwT;
 const setWords = async () => {
   const next = parseWords($('#kw').value);
   if (next.map(t => t.raw).join() === terms.map(t => t.raw).join()) return;
-  terms = next; save(); if (!model) return;
+  terms = next; save(); paintCtl(); if (!model) return;
   await rerankWithThemes(true);
 };
 $('#kw').addEventListener('input', () => { clearTimeout(kwT); kwT = setTimeout(setWords, 900) });
 $('#kw').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(kwT); setWords() } });
-$('#resort').onclick = () => { $('#resort').hidden = true; rerank(); $('#list').scrollTop = 0 };
+$('#resort').onclick = () => { $('#resort').hidden = true; rerank(); scroller().scrollTop = 0 };
 
 /* ---------- ranking + rows ---------- */
 const opts = () => ({ niche: +$('#niche').value / 100, keep: new Set(keep.keys()), nope, newOnly: $('#newonly').checked, lyrics: lyricsOn() ? +$('#lyrW').value / 100 : 0, themeOf, wordsOf });
@@ -861,6 +932,7 @@ const ensureFeats = (list, tick) => Promise.all(list.map(async r => {
   tick?.();
 }));
 function paintSorts() {
+  paintCtl();
   for (const b of document.querySelectorAll('.sorts .tab')) b.setAttribute('aria-pressed', b.dataset.sort === sortBy);
   const mix = $('.sorts [data-sort=mix]');
   mix.disabled = !plFeat.length;
@@ -886,7 +958,7 @@ async function setSort(s) {
     if (late) all.then(() => { if (run === sortRun) { $('#sortOut').textContent = ''; $('#resort').hidden = false } });
   }
   if (s === 'fit') $('#sortOut').textContent = '';
-  rerank(); $('#list').scrollTop = 0;
+  rerank(); scroller().scrollTop = 0;
 }
 for (const b of document.querySelectorAll('.sorts .tab')) b.onclick = () => setSort(b.dataset.sort);
 
@@ -906,7 +978,7 @@ function go(v) {
   if (v === 'recent') renderRecent();
   if (v === 'settings') paintSettings();
   if (v === 'new') { paintHelloRecent(); (startMode === 'pl' ? $('#plLink') : $('#vibes')).focus() }
-  if (moved) $('#list').scrollTop = 0;
+  if (moved) scroller().scrollTop = 0;
   keptTab();
 }
 // the nav: which section you're in, and the kept count
@@ -1098,20 +1170,34 @@ const paintSpotify = () => {
 };
 $('#splog').onclick = () => { if (spotify.loggedIn()) { spotify.logout(); paintSpotify() } else spotify.login().then(paintSpotify, oops) };
 const keptMsg = html => { $('#keptmsg').hidden = !html; $('#keptmsg').innerHTML = html || '' };
-async function saveKept(btn, to) {
+async function saveKept(btn, to, opts2 = {}) {
   if (!keep.size) return;
   const was = btn.textContent; btn.disabled = true; btn.textContent = 'saving'; keptMsg('');
   try {
     const list = [...keep.values()];
     const fs = await Promise.all(list.map(k => featFor(k.artist, k.title)));
     const songs = list.map((k, i) => ({ ...k, spotify: fs[i]?.spotify || '' }));
-    const res = await spotify.save(songs, { to, name: `${model.playlist.name} picks`, onProgress: f => btn.textContent = `saving ${Math.round(f * 100)}%` });
+    const res = await spotify.save(songs, { to, name: opts2.name, public: opts2.public, onProgress: f => btn.textContent = `saving ${Math.round(f * 100)}%` });
     const miss = res.missing.length ? ` Not on Spotify: ${res.missing.map(m => esc(`${m.artist} – ${m.title}`)).join(', ')}.` : '';
     keptMsg(`${to === 'new' ? 'Saved' : 'Added'} ${res.added} song${res.added === 1 ? '' : 's'}. <a href="${esc(res.url)}">Open in Spotify</a>.${miss}`);
   } catch (e) { keptMsg(esc(e.message || e)) }
   finally { btn.disabled = false; btn.textContent = was; paintSpotify() }
 }
-$('#spsave').onclick = e => saveKept(e.currentTarget, 'new');
+// a new playlist gets a name first: yours to change, kept for next time
+$('#spsave').onclick = () => {
+  const f = $('#spform');
+  if (!f.hidden) { f.hidden = true; return }
+  $('#spname').value = localStorage.getItem('deepcut:spname:' + model.playlist.id) || `${model.playlist.name} picks`;
+  f.hidden = false; $('#spname').focus(); $('#spname').select();
+};
+$('#spcancel').onclick = () => { $('#spform').hidden = true };
+$('#spform').onsubmit = e => {
+  e.preventDefault();
+  const name = $('#spname').value.trim() || `${model.playlist.name} picks`;
+  localStorage.setItem('deepcut:spname:' + model.playlist.id, name);
+  $('#spform').hidden = true;
+  saveKept($('#spsave'), 'new', { name, public: $('#sppublic').checked });
+};
 $('#spadd').onclick = e => saveKept(e.currentTarget, model.playlist.id.split(':')[1]);
 paintSpotify();
 $('#clearkept').onclick = () => { keep.clear(); rerank(); go('picks') };
@@ -1120,7 +1206,14 @@ $('#clearkept').onclick = () => { keep.clear(); rerank(); go('picks') };
 // each slider says what it's set to. the numbers match rank() in engine.js:
 // the slider aims at a listener count, and the lyrics weight is how far a
 // close lyric match (about twice the average) can move a song
+function paintCtl() {
+  const aim = aimListeners(+$('#niche').value / 100), r = Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3);
+  const sortName = { fit: 'best fit', mix: 'mixes with yours', tempo: 'by tempo', key: 'by key' }[sortBy];
+  $('#ctltext').textContent = [`around ${fmt(r)} listeners`, lyricsOn() ? 'lyrics on' : 'lyrics off', terms.length && `about ${terms.map(t => t.raw).join(', ')}`, sortName].filter(Boolean).join(' · ');
+}
+$('#ctlsum').onclick = () => { const open = $('#controls').classList.toggle('open'); $('#ctlsum').setAttribute('aria-expanded', open); $('#ctlsum b').textContent = open ? 'done' : 'adjust' };
 function paintSliders() {
+  paintCtl();
   for (const s of ['#niche', '#lyrW']) $(s).style.setProperty('--v', (($(s).value - $(s).min) / ($(s).max - $(s).min) * 100) + '%');
   const aim = Math.pow(10, 6.2 - 2.2 * $('#niche').value / 100);
   $('#nicheOut').dataset.aim = `Aiming for around ${fmt(Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3))} listeners`;

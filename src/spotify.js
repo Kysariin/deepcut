@@ -127,14 +127,14 @@ async function addAll(playlistId, uris) {
 }
 
 // songs: [{artist, title, spotify?}]. to: 'new' with a name, or an existing playlist id
-export async function save(songs, { name, to = 'new', onProgress = () => {} }) {
+export async function save(songs, { name, public: pub = false, to = 'new', onProgress = () => {} }) {
   await token();
   const uris = [], missing = [];
   for (const [i, s] of songs.entries()) { onProgress(i / songs.length); const u = await findUri(s); if (u) uris.push(u); else missing.push(s) }
   if (!uris.length) throw new Error("Couldn't find any of these on Spotify.");
   let id = to, url = `https://open.spotify.com/playlist/${to}`;
   if (to === 'new') {
-    const p = await sp('me/playlists', { method: 'POST', body: JSON.stringify({ name, public: false, description: 'made with deepcut' }) });
+    const p = await sp('me/playlists', { method: 'POST', body: JSON.stringify({ name, public: !!pub, description: 'made with deepcut' }) });
     id = p.id; url = p.external_urls?.spotify || `https://open.spotify.com/playlist/${p.id}`;
   }
   try { await addAll(id, uris) }
