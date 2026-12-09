@@ -332,7 +332,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
             <span class="readout"><span id="nicheOut"></span> <span class="delta" id="nicheDelta"></span></span>
           </div>
           <div class="crow">
-            <label class="check" id="lyrCheck"><input type="checkbox" id="lyrOn" checked> lyrics</label>
+            <label class="check" id="lyrCheck"><input type="checkbox" id="lyrOn"> lyrics</label>
             <label class="depth" id="lyrWrap">less <input type="range" id="lyrW" min="5" max="100" value="40" aria-label="how much lyrics count"> more</label>
             <span class="readout"><span id="lyrOut"></span> <span class="delta" id="lyrDelta"></span></span>
             <button id="resort" hidden>update the order</button>
@@ -472,13 +472,14 @@ const lyricsOn = () => $('#lyrOn').checked && lyrProfile?.count >= 4;
 const storeKey = () => 'deepcut:' + model.playlist.id;
 const save = () => { if (model) localStorage.setItem(storeKey(), JSON.stringify({ keep: [...keep], nope: [...nope], niche: +$('#niche').value, lyrOn: $('#lyrOn').checked, lyrW: +$('#lyrW').value, newOnly: $('#newonly').checked, words: $('#kw').value, sortBy })) };
 function restore() {
-  keep = new Map(); nope = new Set(); $('#kw').value = ''; terms = []; sortBy = 'fit';
+  // lyrics start off every time: reading them is the slow part, so it's asked for, not assumed
+  keep = new Map(); nope = new Set(); $('#kw').value = ''; terms = []; sortBy = 'fit'; $('#lyrOn').checked = false;
   try {
     const s = JSON.parse(localStorage.getItem(storeKey()) || 'null');
     if (s) {
       // keys used to keep spaces; they don't any more
       keep = new Map(s.keep.map(([k, v]) => [k.replace(/ /g, ''), v])); nope = new Set(s.nope.map(k => k.replace(/ /g, ''))); $('#niche').value = s.niche ?? 50; $('#newonly').checked = s.newOnly ?? true;
-      $('#lyrOn').checked = s.lyrOn ?? (s.lyr == null ? true : s.lyr > 0); $('#lyrW').value = s.lyrW ?? (s.lyr > 0 ? s.lyr : 40);
+      $('#lyrW').value = s.lyrW ?? (s.lyr > 0 ? s.lyr : 40);
       $('#kw').value = s.words || ''; terms = parseWords(s.words); sortBy = s.sortBy || 'fit';
     }
   } catch { }
@@ -847,6 +848,9 @@ function row(r) {
         </span>
       </div>
     </div>`;
+  // the artist's photo from deezer straight away (it came with the similar
+  // artists), swapped for the song's cover once that's found
+  if (c.dzPic) { const img = el.querySelector('img'); img.src = c.dzPic; img.hidden = false }
   el.querySelector('.keep').onclick = () => toggleKeep(c);
   el.querySelector('.nope').onclick = () => { nope.add(c.key); keep.delete(c.key); el.style.opacity = .2; setTimeout(() => rerankWithThemes(), 180) };
   el.querySelector('.other').onclick = () => anotherSong(c, el);
@@ -1232,7 +1236,7 @@ function paintSliders() {
   const reading = on && model && !lyrProfile;
   $('#lyrW').disabled = !!reading;
   $('#lyrOut').textContent = $('#lyrOn').disabled ? 'not enough lyrics on this playlist to compare'
-    : !on ? 'off' : reading ? "reading your playlist's lyrics first, then this works"
+    : !on ? 'off. Turn on to also rank by what the lyrics are about (takes longer)' : reading ? "reading your playlist's lyrics first, then this works"
     : `a close lyric match lifts a song up to ${lift.toFixed(1)}×`;
 }
 let slideT;

@@ -229,7 +229,7 @@ export async function gather(pl, client, onProgress = () => {}) {
         arr(r?.data).forEach((a, i, all) => {
           const m = 1 - i / all.length;
           const c = cand(a.name); c.dz += m * s.w; credit(c, s.name, m * s.w * 0.7);
-          c.dzFans = a.nb_fan; c.dzId = a.id;
+          c.dzFans = a.nb_fan; c.dzId = a.id; c.dzPic = a.picture_medium || '';
         });
       }
       tick(s.name);
