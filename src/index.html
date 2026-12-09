@@ -341,8 +341,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
             <span class="readout"><span id="nicheOut"></span> <span class="delta" id="nicheDelta"></span></span>
           </div>
           <div class="crow">
-            <label class="check" id="keysCheck"><input type="checkbox" id="keysOn"> key &amp; BPM</label>
-            <span class="readout" id="keysOut"></span>
+            <label class="check" id="keysCheck"><input type="checkbox" id="keysOn"> mixing</label>
+            <label class="depth kb" id="mixWrap">ignore <input type="range" id="mixW" min="0" max="100" value="50" aria-label="how much mixing with your playlist counts"> favour</label>
+            <span class="readout"><span id="keysOut"></span> <span class="delta kb" id="mixDelta"></span></span>
           </div>
           <div class="crow">
             <label class="check" id="lyrCheck"><input type="checkbox" id="lyrOn"> lyrics</label>
@@ -601,7 +602,7 @@ $('#form').onsubmit = async e => {
 let shownPl = null;
 function showPlaylist(pl) {
   shownPl = pl;
-  moveFrom = null; $('#nicheDelta').textContent = ''; $('#lyrDelta').textContent = '';
+  moveFrom = null; $('#nicheDelta').textContent = ''; $('#lyrDelta').textContent = ''; $('#mixDelta').textContent = '';
   $('#needkey').hidden = true; go('picks');
   $('#cover').hidden = !pl.cover; if (pl.cover) $('#cover').src = pl.cover;
   $('#plname').textContent = pl.name;
@@ -633,9 +634,10 @@ async function loadKeys(pl) {
   plFeat = pl.tracks.map(t => ({ title: t.title, ...(got.get(idOf(t)) || viaDz.get(t)) })).filter(f => f.cam || f.bpm);
   paintKeys();
   for (const el of document.querySelectorAll('#rows .row')) el.refresh?.();
-  if (sortBy === 'mix') rerank();
+  if (mixWeight()) rerankWithThemes(); else if (sortBy === 'mix') rerank();
 }
 function paintKeys() {
+  paintKeysToggle();
   const n = new Map(); for (const f of plFeat) if (f.cam) n.set(f.cam.code, (n.get(f.cam.code) || 0) + 1);
   const top = [...n].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, c]) => `${k} (${c})`);
   $('#dKeys').textContent = top.length ? `${top.join(', ')}. Found for ${plFeat.length} of ${shownPl?.tracks.length ?? '?'} songs.` : '–';
@@ -739,7 +741,7 @@ async function rerankInner(k) {
   let t0 = Date.now(), before = rows.slice(0, shown).map(r => r.c.key).join();
   for (let round = 0; round < 2; round++) {
     const list = rank(model, opts()).slice(0, n);
-    await Promise.all([ensureReach(list), sortBy !== 'fit' ? ensureFeats(list) : null]);
+    await Promise.all([ensureReach(list), sortBy !== 'fit' || mixWeight() ? ensureFeats(list) : null]);
     if (run !== themeRun) return;
   }
   settle(t0, before); idle(k);
@@ -780,7 +782,7 @@ $('#kw').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeou
 $('#resort').onclick = () => { $('#resort').hidden = true; rerank(); scroller().scrollTop = 0 };
 
 /* ---------- ranking + rows ---------- */
-const opts = () => ({ niche: +$('#niche').value / 100, keep: new Set(keep.keys()), nope, newOnly: $('#newonly').checked, lyrics: lyricsOn() ? +$('#lyrW').value / 100 : 0, themeOf, wordsOf });
+const opts = () => ({ mix: mixWeight(), mixOf: c => mixClass(featOf(c)), niche: +$('#niche').value / 100, keep: new Set(keep.keys()), nope, newOnly: $('#newonly').checked, lyrics: lyricsOn() ? +$('#lyrW').value / 100 : 0, themeOf, wordsOf });
 function rerank(reset) {
   if (!model) return;
   if (reset) shown = PAGE;
@@ -959,21 +961,33 @@ const ensureFeats = (list, tick) => Promise.all(list.map(async r => {
   }
   tick?.();
 }));
-// key & BPM: off unless asked for. it's for mixing, and it's a lot of lookups.
-// remembered across digs
+// mixing (key & BPM): off unless asked for, it's a lot of lookups. on, each
+// song shows its key and tempo, and the slider sets how much mixing with your
+// playlist moves a song up or down. both remembered across digs
 const keysOn = () => localStorage.getItem('deepcut:keys') === '1';
+const mixWeight = () => keysOn() && plFeat.length ? +$('#mixW').value / 100 : 0;
+const mixClass = f => { if (!f?.cam || !f?.bpm) return null; const d = Math.min(...plFeat.map(p => distance(f, p))); return d <= 1 || plFeat.some(p => mixes(f, p)) ? 'clean' : d <= 2.5 ? 'close' : d < Infinity ? 'jump' : null };
+$('#mixW').value = localStorage.getItem('deepcut:mixW') ?? 50;
+$('#mixW').addEventListener('input', () => {
+  markMove('#mixDelta'); localStorage.setItem('deepcut:mixW', $('#mixW').value); paintKeysToggle(); paintSliders();
+  clearTimeout(slideT); slideT = setTimeout(() => rerankWithThemes(false, true), 160);
+});
 function setKeys(on) {
   localStorage.setItem('deepcut:keys', on ? '1' : '0'); $('#keysOn').checked = on;
   if (!on && sortBy !== 'fit') sortBy = 'fit';
   paintKeysToggle();
   if (on && shownPl && !plFeat.length) loadKeys(shownPl).catch(() => { });
-  if (model) rerank();
+  if (model) on ? rerankWithThemes(false, true) : rerank();
   if (view === 'kept') renderKept();
 }
 function paintKeysToggle() {
   const on = keysOn();
   $('#keysOn').checked = on;
-  $('#keysOut').textContent = on ? 'Camelot key and tempo on each song, and what it mixes into' : 'off. Turn on to see each song\'s key and tempo, for mixing';
+  const w = +$('#mixW').value / 100;
+  $('#keysOut').textContent = !on ? "off. Turn on to see each song's key and tempo, and favour songs that mix with yours"
+    : !plFeat.length ? "finding your songs' keys first, then this works"
+    : !w ? "key and tempo shown, but they don't change the order"
+    : `songs that mix cleanly with one of yours go up to ${(1 + 1.5 * w).toFixed(1)}×, ones that jump from all of them go down`;
   $('.sorts').hidden = !on;
   for (const el of document.querySelectorAll('.kb')) el.hidden = !on;
   paintCtl();
@@ -1257,12 +1271,12 @@ $('#clearkept').onclick = () => { keep.clear(); rerank(); go('picks') };
 function paintCtl() {
   const aim = aimListeners(+$('#niche').value / 100), r = Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3);
   const sortName = { fit: 'best fit', mix: 'mixes with yours', tempo: 'by tempo', key: 'by key' }[sortBy];
-  $('#ctltext').textContent = [`around ${fmt(r)} listeners`, lyricsOn() ? 'lyrics on' : 'lyrics off', terms.length && `about ${terms.map(t => t.raw).join(', ')}`, keysOn() && 'key & BPM', keysOn() && sortName].filter(Boolean).join(' · ');
+  $('#ctltext').textContent = [`around ${fmt(r)} listeners`, lyricsOn() ? 'lyrics on' : 'lyrics off', terms.length && `about ${terms.map(t => t.raw).join(', ')}`, keysOn() && (mixWeight() ? 'mixing favoured' : 'key & BPM shown'), keysOn() && sortName].filter(Boolean).join(' · ');
 }
 $('#ctlsum').onclick = () => { const open = $('#controls').classList.toggle('open'); $('#ctlsum').setAttribute('aria-expanded', open); $('#ctlsum b').textContent = open ? 'done' : 'adjust' };
 function paintSliders() {
   paintCtl();
-  for (const s of ['#niche', '#lyrW']) $(s).style.setProperty('--v', (($(s).value - $(s).min) / ($(s).max - $(s).min) * 100) + '%');
+  for (const s of ['#niche', '#lyrW', '#mixW']) $(s).style.setProperty('--v', (($(s).value - $(s).min) / ($(s).max - $(s).min) * 100) + '%');
   const aim = Math.pow(10, 6.2 - 2.2 * $('#niche').value / 100);
   $('#nicheOut').dataset.aim = `Aiming for around ${fmt(Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3))} listeners`;
   if (model && rows.length) paintNow(); else $('#nicheOut').textContent = $('#nicheOut').dataset.aim + '.';
@@ -1281,7 +1295,7 @@ let slideT;
 let moveFrom = null;
 function markMove(el) {
   if (moveFrom?.el === el) return;
-  for (const d of ['#nicheDelta', '#lyrDelta']) $(d).textContent = '';
+  for (const d of ['#nicheDelta', '#lyrDelta', '#mixDelta']) $(d).textContent = '';
   moveFrom = { el, keys: rows.slice(0, PAGE).map(r => r.c.key) };
 }
 function paintNow() {
