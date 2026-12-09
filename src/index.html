@@ -342,7 +342,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
           </div>
           <div class="crow">
             <label class="check" id="keysCheck"><input type="checkbox" id="keysOn"> mixing</label>
-            <label class="depth kb" id="mixWrap">ignore <input type="range" id="mixW" min="0" max="100" value="50" aria-label="how much mixing with your playlist counts"> favour</label>
+            <label class="depth kb" id="mixWrap">ignore <input type="range" id="mixW" min="0" max="100" value="50" aria-label="how much mixing with your playlist counts"> favor</label>
             <span class="readout"><span id="keysOut"></span> <span class="delta kb" id="mixDelta"></span></span>
           </div>
           <div class="crow">
@@ -354,7 +354,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
           <label class="about">lyrics about <input type="text" id="kw" placeholder="your own words, like rain, neon, machines" spellcheck="false" aria-label="words the lyrics should mention"></label>
           <div class="crow sorts" role="group" aria-label="order the songs by">order by
             <button class="tab" data-sort="fit" aria-pressed="true">best fit</button>
-            <button class="tab" data-sort="mix" aria-pressed="false" disabled>mixes with yours</button>
+            <button class="tab" data-sort="mix" aria-pressed="false" disabled>mixes with your playlist</button>
             <button class="tab" data-sort="tempo" aria-pressed="false">tempo</button>
             <button class="tab" data-sort="key" aria-pressed="false">key</button>
             <span class="readout" id="sortOut"></span>
@@ -668,10 +668,10 @@ function mixLine(f) {
   if (!f) return '';
   if (!plFeat.length) return label(f) + '.';
   const w = plFeat.filter(p => mixes(f, p)).map(p => p.title);
-  if (w.length) return `${label(f)}. Mixes with ${names(w.slice(0, 2), w.length > 2 ? w.length - 2 : 0)}.`;
+  if (w.length) return `${label(f)}. Mixes with ${names(w.slice(0, 2), w.length > 2 ? w.length - 2 : 0, 'songs')}.`;
   // nothing mixes cleanly: name the closest song on the playlist
   const near = plFeat.map(p => [distance(f, p), p]).filter(x => x[0] < Infinity).sort((a, b) => a[0] - b[0])[0]?.[1];
-  return `${label(f)}.` + (near ? ` Nearest mix: <em>${esc(near.title)}</em> (${label(near)}).` : '');
+  return `${label(f)}.` + (near ? ` Closest mix ${onPl()}: <em>${esc(near.title)}</em> (${label(near)}).` : '');
 }
 
 /* ---------- lyrics ---------- */
@@ -827,15 +827,18 @@ function wireLinks(el, info) {
 }
 
 // "32k listeners. Close to Collide, Kidneythieves and 3 more of yours. Lyrics share the body, death."
-const names = (xs, more) => {
+// "A, B and 5 more artists on your playlist". a list made from genres or
+// vibes isn't a playlist of yours, so it's "the starting list" there
+const onPl = () => model?.playlist.fromWords ? 'in the starting list' : 'on your playlist';
+const names = (xs, more, unit) => {
   const all = xs.map(x => `<em>${esc(x)}</em>`);
-  if (more) return `${all.join(', ')} and ${more} more of yours`;
-  return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all.join('');
+  const list = more ? `${all.join(', ')} and ${more} more ${more === 1 ? unit.slice(0, -1) : unit}` : all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all.join('');
+  return `${list} ${onPl()}`;
 };
 // up to three lines: who it's close to, what the lyrics have in common, and how it mixes
 function sentence(r) {
   const c = r.c, w = r.why, lines = [];
-  lines.push(`${fmt(r.listeners)} listeners. ` + (w.top?.length ? `Close to ${names(w.top, w.more)}.` : 'Close to the playlist.'));
+  lines.push(`${fmt(r.listeners)} listeners. ` + (w.top?.length ? `Similar to ${names(w.top, w.more, 'artists')}.` : `Similar to the artists ${onPl()}.`));
   const L = lyricsOn() && c.lyr && c.lyr.title === c.pick?.title ? c.lyr.match : null;
   const lyr = [];
   if (terms.length) { const h = hitsOf(c); if (h?.length) lyr.push(`Mentions ${h.map(x => `<em>${esc(x)}</em>`).join(', ')}.`); else if (h) lyr.push(c.lyr.instrumental ? 'Instrumental.' : c.lyr.text ? 'Mentions none of your words.' : 'No lyrics found to check.') }
@@ -940,7 +943,7 @@ function groupOf(r) {
   if (sortBy === 'mix') { const d = mixGap(f); return d <= 1 || (f && plFeat.some(p => mixes(f, p))) ? 'clean' : d <= 2.5 ? 'close' : d < Infinity ? 'jump' : 'none' }
   return sortBy === 'tempo' ? (f?.bpm ? 'ok' : 'none') : (f?.cam ? 'ok' : 'none');
 }
-const GROUPS = { clean: 'Mix cleanly with a song on yours', close: 'Close enough to one of yours', jump: 'A jump from everything on yours', none: 'No key or tempo found for these' };
+const GROUPS = { get clean() { return `Mix cleanly with a song ${onPl()}` }, get close() { return `Close enough to a song ${onPl()}` }, get jump() { return `Clash with every song ${onPl()}` }, none: 'No key or tempo found for these' };
 const sortVal = {
   mix: r => ({ clean: 0, close: 1, jump: 2, none: 3 })[groupOf(r)], // best fit first inside each group
   tempo: r => featOf(r.c)?.bpm ?? Infinity,
@@ -984,10 +987,10 @@ function paintKeysToggle() {
   const on = keysOn();
   $('#keysOn').checked = on;
   const w = +$('#mixW').value / 100;
-  $('#keysOut').textContent = !on ? "off. Turn on to see each song's key and tempo, and favour songs that mix with yours"
+  $('#keysOut').textContent = !on ? "off. Turn on to see each song's key and tempo, and favor songs that mix with your playlist"
     : !plFeat.length ? "finding your songs' keys first, then this works"
     : !w ? "key and tempo shown, but they don't change the order"
-    : `songs that mix cleanly with one of yours go up to ${(1 + 1.5 * w).toFixed(1)}×, ones that jump from all of them go down`;
+    : `songs that mix cleanly with a song ${onPl()} go up to ${(1 + 1.5 * w).toFixed(1)}×, ones that clash with every one go down`;
   $('.sorts').hidden = !on;
   for (const el of document.querySelectorAll('.kb')) el.hidden = !on;
   paintCtl();
@@ -1270,8 +1273,8 @@ $('#clearkept').onclick = () => { keep.clear(); rerank(); go('picks') };
 // close lyric match (about twice the average) can move a song
 function paintCtl() {
   const aim = aimListeners(+$('#niche').value / 100), r = Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3);
-  const sortName = { fit: 'best fit', mix: 'mixes with yours', tempo: 'by tempo', key: 'by key' }[sortBy];
-  $('#ctltext').textContent = [`around ${fmt(r)} listeners`, lyricsOn() ? 'lyrics on' : 'lyrics off', terms.length && `about ${terms.map(t => t.raw).join(', ')}`, keysOn() && (mixWeight() ? 'mixing favoured' : 'key & BPM shown'), keysOn() && sortName].filter(Boolean).join(' · ');
+  const sortName = { fit: 'best fit', mix: 'mixes with your playlist', tempo: 'by tempo', key: 'by key' }[sortBy];
+  $('#ctltext').textContent = [`around ${fmt(r)} listeners`, lyricsOn() ? 'lyrics on' : 'lyrics off', terms.length && `about ${terms.map(t => t.raw).join(', ')}`, keysOn() && (mixWeight() ? 'mixing favored' : 'key & BPM shown'), keysOn() && sortName].filter(Boolean).join(' · ');
 }
 $('#ctlsum').onclick = () => { const open = $('#controls').classList.toggle('open'); $('#ctlsum').setAttribute('aria-expanded', open); $('#ctlsum b').textContent = open ? 'done' : 'adjust' };
 function paintSliders() {
