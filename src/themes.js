@@ -201,7 +201,7 @@ export async function playlistThemes(pl, lyrics, onProgress = () => {}) {
   const sample = Array.from({ length: Math.min(24, named.length) }, (_, i) => named[Math.floor(i * step)]);
   const docs = (await Promise.all(sample.map(async t => {
     const l = await lyrics(t.artists[0], t.title); onProgress(++done / sample.length, t.title, done, sample.length);
-    const r = readable(l); return r ? analyse(r) : null;
+    const r = readable(l); return r ? { ...analyse(r), title: t.title, text: r } : null;
   }))).filter(d => d && d.n > 15);
 
   // words that turn up in several songs, weighted by how many
@@ -214,6 +214,7 @@ export async function playlistThemes(pl, lyrics, onProgress = () => {}) {
 
   return {
     count: docs.length, total: sample.length,
+    texts: docs.map(d => ({ title: d.title, text: d.text })),
     th: unit(th), words: unit(words), songs,
     // named in the order of how many songs lean on them, as the playlist page shows
     top: [...th].sort((a, b) => (songs.get(b[0]) || 0) - (songs.get(a[0]) || 0) || b[1] - a[1]).slice(0, 6).map(x => x[0]),

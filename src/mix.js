@@ -16,7 +16,8 @@ export function camelot(key, mode) {
 // key and tempo, plus how it feels (0..1 each, for the playlist analysis) and its isrc
 const r2 = x => x == null ? null : Math.round(x * 100) / 100;
 const tidy = f => f && ({ cam: camelot(f.key, f.mode), bpm: f.tempo ? Math.round(f.tempo) : null, spotify: f.href || '', isrc: f.isrc || '',
-  energy: r2(f.energy), dance: r2(f.danceability), valence: r2(f.valence), acoustic: r2(f.acousticness), speech: r2(f.speechiness) });
+  energy: r2(f.energy), dance: r2(f.danceability), valence: r2(f.valence), acoustic: r2(f.acousticness), speech: r2(f.speechiness),
+  instrumental: r2(f.instrumentalness), live: r2(f.liveness), loud: f.loudness == null ? null : Math.round(f.loudness * 10) / 10 });
 
 // ids -> Map(id -> {cam, bpm, spotify}); ids are spotify ids or isrcs.
 // each song is saved on its own (a song reccobeats doesn't have is
@@ -24,7 +25,7 @@ const tidy = f => f && ({ cam: camelot(f.key, f.mode), bpm: f.tempo ? Math.round
 export async function features(client, ids) {
   const out = new Map(), ask = [];
   await Promise.all([...new Set(ids)].map(async id => {
-    const v = await cacheGet('rb2:' + id);
+    const v = await cacheGet('rb3:' + id);
     if (v === undefined) ask.push(id); else if (v) out.set(id, v);
   }));
   await Promise.all(Array.from({ length: Math.ceil(ask.length / 40) }, (_, i) => ask.slice(i * 40, i * 40 + 40)).map(async chunk => {
@@ -32,9 +33,9 @@ export async function features(client, ids) {
     const got = new Set();
     for (const f of d?.content || []) {
       const t = tidy(f), sp = (f.href || '').split('/').pop();
-      for (const id of [sp, f.isrc]) if (id && chunk.includes(id)) { out.set(id, t); got.add(id); cacheSet('rb2:' + id, t, ttlOf(RB)) }
+      for (const id of [sp, f.isrc]) if (id && chunk.includes(id)) { out.set(id, t); got.add(id); cacheSet('rb3:' + id, t, ttlOf(RB)) }
     }
-    for (const id of chunk) if (!got.has(id)) cacheSet('rb2:' + id, null, 7 * 864e5);
+    for (const id of chunk) if (!got.has(id)) cacheSet('rb3:' + id, null, 7 * 864e5);
   }));
   return out;
 }

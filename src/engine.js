@@ -292,7 +292,7 @@ export async function gather(pl, client, onProgress = () => {}) {
   for (const t of pl.tracks) {
     t.artists.forEach((a, i) => {
       const k = artistKey(a); if (!k) return;
-      const s = seeds.get(k) || { name: a, w: 0 };
+      const s = seeds.get(k) || { name: a, w: 0, title: t.title };
       s.w += i === 0 ? 1 : 0.5; seeds.set(k, s);
     });
     if (t.artists[0]) have.add(trackKey(t.artists[0], t.title));
@@ -351,7 +351,8 @@ export async function gather(pl, client, onProgress = () => {}) {
       tick(s.name);
     }));
   }
-  jobs.push(...tagJobs(lfm, tagSeedList, artistTags, tagProfile, tick));
+  const fixed = [];
+  jobs.push(...tagJobs(client, tagSeedList, artistTags, tagProfile, tick, fixed));
   for (const t of seedTracks) {
     jobs.push(lfm('track.getsimilar', { artist: t.artists[0], track: t.title, limit: '30' }).then(d => {
       for (const x of arr(d?.similartracks?.track)) {
@@ -390,22 +391,90 @@ export async function gather(pl, client, onProgress = () => {}) {
   await Promise.all([collabs(lfm, pre, seeds), acrossScripts(dz, pre, seeds)]);
 
   const profile = unitTop(tagProfile);
-  return { playlist: pl, seeds, have, cands: pre, profile, sides };
+  return { playlist: pl, seeds, have, cands: pre, profile, sides, fixed };
 }
 
+// deezer files every album under a genre or two. that belongs to the actual
+// release, so it can't be thrown by two artists sharing a name the way
+// last.fm's tags can (last.fm's "Lyn" is a korean ballad singer; the "Lyn"
+// singing on the persona soundtracks is Lyn Inaizumi). each rule: deezer's
+// genre, the last.fm tags that agree with it, and the tags it stands for
+const DZ_RULES = [
+  [/film|game|score|soundtrack/i, /soundtrack|game|ost|anime|score|film|orchest|instrumental|persona|cinematic|j.?pop|j.?rock|japan|vocaloid|musical|broadway/, ['soundtrack', 'video game music']],
+  [/k-?pop/i, /k.?pop|korea/, ['k-pop', 'korean']],
+  [/j-?pop|asian/i, /j.?pop|k.?pop|c.?pop|japan|korea|chin|anime|city pop|j.?rock|asia|mandarin|cantonese|taiwan|vocaloid/, ['asian']],
+  [/rap|hip ?hop/i, /hip|rap|trap|drill|grime|boom bap/, ['hip-hop']],
+  [/r&b|soul|funk/i, /r.?n.?b|r&b|soul|funk|neo|motown|disco/, ['rnb', 'soul']],
+  [/metal/i, /metal|core|thrash|doom|djent|sludge|black|death/, ['metal']],
+  [/electro|dance|techno|house|dubstep|trance/i, /electr|synth|house|techno|edm|dance|wave|ambient|idm|trance|dubstep|industrial|ebm|club|garage|bass|breakbeat|disco|trip/, ['electronic']],
+  [/alternative|indie/i, /alt|indie|rock|punk|wave|gaze|grunge|emo|post|lo.?fi|bedroom|dream|garage|psych|folk|pop/, ['alternative']],
+  [/rock/i, /rock|punk|metal|grunge|alt|indie|gaze|wave|emo|post|garage|psych|core/, ['rock']],
+  [/jazz/i, /jazz|swing|bop|lounge|fusion/, ['jazz']],
+  [/classical|opera/i, /classical|orchest|piano|baroque|opera|compos|neoclassical|ambient|instrumental/, ['classical']],
+  [/folk|country|singer/i, /folk|acoustic|singer|country|americana|bluegrass/, ['folk']],
+  [/latin|reggaeton|salsa|cumbia|brazil/i, /latin|regga|salsa|cumbia|spanish|bachata|urbano|brazil|mpb|bossa|samba/, ['latin']],
+  [/reggae/i, /reggae|dub|ska|dancehall/, ['reggae']],
+  [/blues/i, /blues/, ['blues']],
+  [/pop/i, /pop|singer|female|male|vocal|dance/, ['pop']],
+];
+// broad genres (pop, rock, dance...) cover too much to overrule anyone; only
+// the specific ones can say last.fm has the wrong artist
+const BROAD = /pop|rock|alternative|indie|dance|electro|r&b|soul|funk/i, SPECIFIC = /k-?pop|j-?pop|asian/i;
+const rulesOf = genres => genres.filter(g => SPECIFIC.test(g) || !BROAD.test(g)).map(g => DZ_RULES.find(r => r[0].test(g))).filter(Boolean);
+
+// deezer's genres for one of the artist's songs on the playlist, and the
+// artist's name as deezer has it there
+async function trackGenres(dz, artist, title) {
+  const r = await dz('search', { q: `artist:"${artist}" track:"${title}"`, limit: '1' });
+  // the right song by the same artist, or one with a fuller name (Lyn ->
+  // Lyn Inaizumi); deezer's search is loose enough to return someone else
+  const same = (x, y) => { const a = norm(x), b = norm(y); return sameArtist(x, y) || a.startsWith(b + ' ') || b.startsWith(a + ' ') };
+  const t = arr(r?.data)[0]; if (!t?.album?.id || !same(t.artist?.name || '', artist) || !sameTitle(t.title, title)) return null;
+  const al = await dz('album/' + t.album.id);
+  return { genres: arr(al?.genres?.data).map(g => g.name), artist: t.artist?.name || '' };
+}
+
+const tagsOf = async (lfm, name) => {
+  const d = await lfm('artist.gettoptags', { artist: name }), v = new Map();
+  for (const t of arr(d?.toptags?.tag).slice(0, 15)) {
+    const n = norm(t.name); if (!goodTag(n) || !(+t.count > 0)) continue;
+    v.set(n, +t.count / 100);
+  }
+  return v;
+};
+
 // each artist's top tags (into artistTags) and the playlist's overall sound
-// (into tagProfile, weighted by how much of the playlist the artist is)
-function tagJobs(lfm, list, artistTags, tagProfile, tick = () => { }) {
-  return list.map(([key, s]) => lfm('artist.gettoptags', { artist: s.name }).then(d => {
-    const v = new Map();
-    for (const t of arr(d?.toptags?.tag).slice(0, 15)) {
-      const n = norm(t.name); if (!goodTag(n) || !(+t.count > 0)) continue;
-      v.set(n, +t.count / 100);
-      tagProfile.set(n, (tagProfile.get(n) || 0) + +t.count / 100 * s.w);
+// (into tagProfile, weighted by how much of the playlist the artist is).
+// the heaviest 40 are checked against deezer's genre for their song: when
+// none of their top last.fm tags fits it, last.fm probably has someone else
+// by that name. then deezer's fuller name is tried on last.fm (Lyn ->
+// Lyn Inaizumi), and failing that deezer's genre stands in for the tags.
+// fixed: what was changed, to say so
+function tagJobs(client, list, artistTags, tagProfile, tick = () => { }, fixed = []) {
+  const { lfm, dz } = client;
+  return list.map(async ([key, s], i) => {
+    let v = await tagsOf(lfm, s.name);
+    if (i < 40 && s.title && dz) {
+      const g = await trackGenres(dz, s.name, s.title).catch(() => null);
+      const rules = rulesOf(g?.genres || []);
+      const fits = m => [...m.keys()].slice(0, 6).some(t => rules.some(r => r[1].test(t)));
+      if (rules.length && !fits(v)) {
+        const was = [...v.keys()].slice(0, 3);
+        let alt = null;
+        if (g.artist && !sameArtist(g.artist, s.name)) { alt = await tagsOf(lfm, g.artist); if (!alt.size || !fits(alt)) alt = null }
+        if (alt) v = alt;
+        else {
+          const nv = new Map([...v].map(([t, x]) => [t, x * 0.3]));
+          for (const t of rules.flatMap(r => r[2])) nv.set(t, Math.max(nv.get(t) || 0, 1));
+          v = nv;
+        }
+        fixed.push({ name: s.name, was, genres: g.genres, as: alt ? g.artist : null });
+      } else if (!v.size && rules.length) for (const t of rules.flatMap(r => r[2])) v.set(t, 1);
     }
+    for (const [t, x] of v) tagProfile.set(t, (tagProfile.get(t) || 0) + x * s.w);
     if (v.size) artistTags.set(key, v);
     tick(s.name);
-  }));
+  });
 }
 
 // the playlist's artists weighted by how much of it they are (a featured
@@ -414,7 +483,7 @@ function seedsOf(pl) {
   const seeds = new Map();
   for (const t of pl.tracks) t.artists.forEach((a, i) => {
     const k = artistKey(a); if (!k) return;
-    const s = seeds.get(k) || { name: a, w: 0 };
+    const s = seeds.get(k) || { name: a, w: 0, title: t.title };
     s.w += i === 0 ? 1 : 0.5; seeds.set(k, s);
   });
   return seeds;
@@ -426,8 +495,9 @@ export async function sidesOf(pl, client) {
   const byWeight = [...seeds.entries()].sort((a, b) => b[1].w - a[1].w);
   const rest = byWeight.slice(16), n = Math.min(64, rest.length), step = rest.length / (n || 1);
   const list = [...byWeight.slice(0, 16), ...Array.from({ length: n }, (_, i) => rest[Math.floor(i * step)])];
-  await Promise.all(tagJobs(client.lfm, list, artistTags, tagProfile));
-  return { sides: pl.fromWords ? [] : findSides(artistTags, seeds), profile: unitTop(tagProfile) };
+  const fixed = [];
+  await Promise.all(tagJobs(client, list, artistTags, tagProfile, undefined, fixed));
+  return { sides: pl.fromWords ? [] : findSides(artistTags, seeds), profile: unitTop(tagProfile), fixed };
 }
 
 // a tag profile cut to its top 40, at unit length
@@ -600,6 +670,9 @@ export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), n
   // with the other picks whose lyrics were found
   const sims = cands.map(themeOf).filter(x => x != null);
   const meanSim = sims.length >= 5 ? sims.reduce((a, b) => a + b, 0) / sims.length : 0;
+  // how spread out the matches are: a pick 1.5 spreads above the average
+  // counts as a close match (about what "twice the average" used to mean)
+  const sdSim = sims.length >= 5 ? Math.max(0.02, Math.sqrt(sims.reduce((a, b) => a + (b - meanSim) ** 2, 0) / sims.length)) : 0;
   const rows = [];
   for (const c of cands) {
     if (newOnly && c.own) continue;
@@ -626,7 +699,7 @@ export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), n
     let f = 0; tagVec(c.tags).forEach((w, t) => f += w * (fb.get(t) || 0));
     const fbMult = Math.exp(Math.max(-1.2, Math.min(1.2, 0.35 * f)));
     const sim = themeOf(c);
-    const lyrMult = lyrics && meanSim && sim != null ? Math.max(0.35, Math.min(2.5, Math.pow((sim + 0.05) / (meanSim + 0.05), 1.8 * lyrics))) : 1;
+    const lyrMult = lyrics && sdSim && sim != null ? Math.max(0.35, Math.min(2.5, Math.pow(2, 1.8 * lyrics * (sim - meanSim) / sdSim / 1.5))) : 1;
     // your own words: lyrics that mention them go well up, ones that don't go
     // down, and ones not read yet sit a little lower until they are
     const w = wordsOf(c);

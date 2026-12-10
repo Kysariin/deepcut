@@ -17,6 +17,11 @@
 [hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--body);font:300 15px/1.6 "IBM Plex Sans","Segoe UI",sans-serif;overflow:hidden;user-select:none}
+/* text you read can be selected and copied; controls and the title bar can't */
+.list,.list *{user-select:text}
+.list button,.list .tag,.list input[type=range],.list label.check,.nav,.bar{user-select:none}
+.sortby{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin:0 0 10px;font-size:14px;color:var(--muted)}
+.sortby select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--rule);padding:4px 8px;margin-left:8px}
 ::selection{background:rgba(179,166,216,.24)}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
@@ -473,6 +478,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 <script type="module">
 import { parseSource, loadPlaylist, makeClient, gather, rank, pickTrack, lookupTrack, trackKey, songReach, aimListeners, deepen } from './engine.js';
 import { makeLyrics, playlistThemes, themeMatch, parseWords, wordHits, readable } from './themes.js';
+import { readSong, readWords, profile as meaningProfile, closest, cos, ABOUT } from './meaning.js';
 import { features, featureBatcher, mixes, keysMix, tempoMix, label, distance } from './mix.js';
 
 const $ = s => document.querySelector(s);
@@ -649,6 +655,8 @@ $('#form').onsubmit = async e => {
       // words last.fm doesn't know as a genre or vibe: said, not quietly turned into a lyrics search
     }
     go('picks'); rerankWithThemes(true, false); maybeDeepen();
+    // your words by meaning, once the model has read them
+    if (terms.length) loadTermVecs().then(() => { if (model && termVecs) rerankWithThemes() });
     prog(null); status(pl.loose?.length ? `Last.fm doesn't know ${pl.loose.map(w => `“${w}”`).join(', ')} as a genre or vibe, so ${pl.loose.length > 1 ? 'they were' : 'it was'} left out. To look for ${pl.loose.length > 1 ? 'them' : 'it'} in lyrics, add ${pl.loose.length > 1 ? 'them' : 'it'} under lyrics about.` : '');
     // lyrics read in the background, so a new dig can start any time
     if ($('#lyrOn').checked) loadLyrics().catch(oops);
@@ -674,11 +682,11 @@ const sideText = sd => `${sd.name.join(', ')} (${Math.round(sd.share * 100)}%)`;
 function paintSummary() {
   const sides = model?.sides || [];
   const sound = sides.length > 1 ? sides.map(sideText).join(' · ') : model ? [...model.profile.keys()].slice(0, 3).join(', ') : '';
-  const p = lyrProfile, ok = p && p.count >= 4 && p.top.length;
+  const p = lyrProfile, about = lyrThemes(p).slice(0, 3).map(x => x[0]), ok = p && p.count >= 4 && about.length;
   // vibes last.fm knows too little about, and the genres they were read as
   const read = (model?.playlist || shownPl)?.read || [];
   const readText = read.map(r => `“${r.word}” as ${r.as.join(', ')}`).join('; ');
-  $('#plsum').textContent = (readText ? `Read ${readText}. ` : '') + (sound ? sound + '.' : '') + (ok ? ` lyrics about ${p.top.slice(0, 3).join(', ')}.` : '');
+  $('#plsum').textContent = (readText ? `Read ${readText}. ` : '') + (sound ? sound + '.' : '') + (ok ? ` lyrics about ${about.join(', ')}.` : '');
 }
 // the link field holds the top of the screen only until a playlist loads; "new playlist" brings it back
 $('#form').addEventListener('keydown', e => { if (e.key === 'Escape' && model) go('picks') });
@@ -753,36 +761,79 @@ async function loadLyrics() {
     const p = await playlistThemes(m.playlist, lyrics, (f, label, i, n) => { if (still()) busy('lyrics', `Reading the lyrics of ${plNoun()} in the background, ${i} of ${n}.`) }).finally(() => idle('lyrics'));
     if (model !== m) return;
     lyrProfile = p; updateLyrics();
+    // then what the sampled songs are about, by meaning (on this device)
+    busy('lyrics', `Reading what the lyrics of ${plNoun()} are about.`);
+    const read = await Promise.all(p.texts.map(async x => ({ title: x.title, song: await readSong(x.text) }))).finally(() => idle('lyrics'));
+    if (model !== m) return;
+    if (read.some(x => x.song)) { p.meaning = meaningProfile(read); for (const c of m.cands) if (c.lyr) c.lyr.match = null; updateLyrics() }
   }
   if (lyricsOn() && still()) await rerankWithThemes();
 }
+// what the playlist's lyrics are about: [[theme, songs]], by meaning when read that way
+const lyrThemes = p => !p ? [] : p.meaning?.labels.length ? p.meaning.labels : [...(p.songs || new Map())].sort((x, y) => y[1] - x[1]);
 function updateLyrics() {
   const p = lyrProfile, thin = p && p.count < 4;
   $('#lyrCheck').classList.toggle('off', !!thin); $('#lyrOn').disabled = !!thin;
   paintSliders();
   $('#lyrCheck').title = thin ? `Lyrics found for only ${p.count} of ${p.total} songs, not enough to compare.` : '';
-  const th = p && !thin ? [...(p.songs || new Map())].sort((x, y) => y[1] - x[1]).slice(0, 7) : [];
-  $('#dThemes').innerHTML = !p ? '<p class="note">Not read yet.</p>' : thin ? '<p class="note">Too few lyrics found to tell.</p>' : hbars(th.map(([t, n]) => [cap(t), n, p.count, `${n}`]));
+  const th = p && !thin ? lyrThemes(p).slice(0, 7) : [], of = p?.meaning ? p.meaning.count : p?.count;
+  $('#dThemes').innerHTML = !p ? '<p class="note">Not read yet.</p>' : thin ? '<p class="note">Too few lyrics found to tell.</p>' : hbars(th.map(([t, n]) => [cap(t), n, of, `${n}`]));
   $('#dWords').textContent = !p || thin || !p.topWords.length ? '' : `Common words: ${p.topWords.slice(0, 8).join(', ')}.`;
-  $('#dCov').textContent = p ? `Songs whose lyrics lean on each theme, out of the ${p.count} of ${p.total} sampled songs whose lyrics were found. Translated where needed.` : '';
+  $('#dCov').textContent = p ? `Songs whose lyrics are about each theme, out of the ${of} of ${p.total} sampled songs whose lyrics were found. ${p.meaning ? 'Read by meaning on this device, not by matching words.' : 'Matched by word lists while the meaning model loads.'} Translated where needed.` : '';
   paintSummary();
 }
 // lyric match for an artist's current pick, or null if not known (yet)
 const themeOf = c => c.lyr && c.pick && c.lyr.title === c.pick.title && c.lyr.match ? c.lyr.match.sim : null;
 // which of your words the pick's lyrics mention: [] none, null not read yet
-const hitsOf = c => c.lyr && c.pick && c.lyr.title === c.pick.title && !c.lyr.unknown && !c.lyr.unread ? (c.lyr.text ? wordHits(terms, c.lyr.text) : []) : null;
+// (a word counts if the lyrics use it, or if a passage is close to it in
+// meaning; lyr.near keeps that passage's first line to show)
+const hitsOf = c => {
+  const l = c.lyr; if (!l || !c.pick || l.title !== c.pick.title || l.unknown || l.unread) return null;
+  if (!l.text) return [];
+  const key = terms.map(t => t.raw).join('|') + (termVecs ? '+' : '');
+  if (l.hits?.key === key) return l.hits.list;
+  const exact = new Set(wordHits(terms, l.text)), near = {};
+  if (termVecs && l.song) for (const t of terms) {
+    if (exact.has(t.raw) || !termVecs.get(t.raw)) continue;
+    const b = closest(l.song, termVecs.get(t.raw)); if (b.s >= ABOUT) near[t.raw] = b.line;
+  }
+  const list = terms.map(t => t.raw).filter(r => exact.has(r) || near[r]);
+  l.hits = { key, list, exact, near };
+  return list;
+};
+// your words as vectors, for reading them by meaning
+let termVecs = null;
+const loadTermVecs = async () => { const want = terms.map(t => t.raw); termVecs = want.length ? await readWords(want).catch(() => null) : null };
 // for ranking: null with no words set, undefined while unread, else the share mentioned
 const wordsOf = c => { if (!terms.length) return null; const h = hitsOf(c); return h === null ? undefined : h.length / terms.length };
 const wantLyrics = () => lyricsOn() || terms.length > 0;
 async function themeFor(c) {
   if (!wantLyrics()) return;
   const pick = await pickTrack(model, c, client, opts()).catch(() => null);
-  if (!pick || (c.lyr && c.lyr.title === pick.title && !c.lyr.unknown)) return;
-  const l = await lyrics(c.name, pick.title, await altOf(c.name, pick.title));
-  // lyrics in another language are read in english; if they couldn't be
-  // translated they don't count either way (unread)
-  const en = readable(l), lang = l?.text && l.lang !== 'english' ? l.lang : null;
-  c.lyr = { title: pick.title, unknown: !l, unread: !!l?.text && !en, lang, text: en || '', instrumental: !!l?.instrumental, match: en && lyrProfile?.count >= 4 ? themeMatch(lyrProfile, en) : null };
+  if (!pick) return;
+  const have = c.lyr && c.lyr.title === pick.title && !c.lyr.unknown;
+  if (have && (c.lyr.match || !c.lyr.text || !(lyrProfile?.count >= 4))) return;
+  if (!have) {
+    const l = await lyrics(c.name, pick.title, await altOf(c.name, pick.title));
+    // lyrics in another language are read in english; if they couldn't be
+    // translated they don't count either way (unread)
+    const en = readable(l), lang = l?.text && l.lang !== 'english' ? l.lang : null;
+    c.lyr = { title: pick.title, unknown: !l, unread: !!l?.text && !en, lang, text: en || '', instrumental: !!l?.instrumental, match: null };
+    if (en) c.lyr.song = await readSong(en);
+  }
+  c.lyr.hits = null;
+  if (c.lyr.text && lyrProfile?.count >= 4) c.lyr.match = matchOf(c.lyr);
+}
+// a pick's lyrics against the playlist's: by meaning when the model read
+// both (how close, which song on the playlist is closest, what both are
+// about), else by the word lists in themes.js
+function matchOf(lyr) {
+  const pm = lyrProfile.meaning, song = lyr.song;
+  if (!pm?.v || !song) return themeMatch(lyrProfile, lyr.text);
+  const near = pm.songs.map(x => [cos(x.v, song.v), x.title]).sort((a, b) => b[0] - a[0])[0];
+  const lean = new Set(pm.labels.slice(0, 12).map(x => x[0]));
+  const about = song.labels.slice(0, 6).filter(([n, sc]) => lean.has(n) && sc >= 0.25).slice(0, 2).map(x => x[0]);
+  return { sim: cos(song.v, pm.v), near: near?.[1], about, shared: [] };
 }
 // deezer's spelling of a song, for lyric sites that spell it that way
 const altOf = (artist, title) => lookup(artist, title).then(i => i?.artistName ? { artist: i.artistName, title: i.titleName } : null, () => null);
@@ -848,7 +899,7 @@ let kwT;
 const setWords = async () => {
   const next = parseWords($('#kw').value);
   if (next.map(t => t.raw).join() === terms.map(t => t.raw).join()) return;
-  terms = next; save(); paintCtl(); if (!model) return;
+  terms = next; save(); paintCtl(); await loadTermVecs(); if (!model) return;
   await rerankWithThemes(true);
 };
 $('#kw').addEventListener('input', () => { clearTimeout(kwT); kwT = setTimeout(setWords, 900) });
@@ -911,6 +962,7 @@ const names = (xs, more, unit) => {
   return `${list} ${onPl()}`;
 };
 // up to three lines: who it's close to, what the lyrics have in common, and how it mixes
+const clip = s => s.length > 60 ? s.slice(0, 57).replace(/\s+\S*$/, '') + '…' : s;
 function sentence(r) {
   const c = r.c, w = r.why, lines = [];
   // its genre (its top last.fm tag) and year, when they're known
@@ -918,8 +970,17 @@ function sentence(r) {
   lines.push((gy ? `${esc(gy[0].toUpperCase() + gy.slice(1))}. ` : '') + `${fmt(r.listeners)} listeners. ` + (w.top?.length ? `Similar to ${names(w.top, w.more, 'artists')}.` : `Similar to the artists ${onPl()}.`));
   const L = lyricsOn() && c.lyr && c.lyr.title === c.pick?.title ? c.lyr.match : null;
   const lyr = [];
-  if (terms.length) { const h = hitsOf(c); if (h?.length) lyr.push(`Mentions ${h.map(x => `<em>${esc(x)}</em>`).join(', ')}.`); else if (h) lyr.push(c.lyr.instrumental ? 'Instrumental.' : c.lyr.text ? 'Mentions none of your words.' : 'No lyrics found to check.') }
-  if (L?.shared.length) lyr.push(`Lyrics${c.lyr.lang ? ` (in ${cap(c.lyr.lang)})` : ''} share ${L.shared.map(esc).join(', ')}.`);
+  if (terms.length) {
+    const h = hitsOf(c);
+    if (h?.length) {
+      const said = h.filter(x => c.lyr.hits.exact.has(x)), close = h.filter(x => !c.lyr.hits.exact.has(x));
+      if (said.length) lyr.push(`Mentions ${said.map(x => `<em>${esc(x)}</em>`).join(', ')}.`);
+      for (const x of close.slice(0, 2)) lyr.push(`Close to <em>${esc(x)}</em>: “${esc(clip(c.lyr.hits.near[x]))}”.`);
+    } else if (h) lyr.push(c.lyr.instrumental ? 'Instrumental.' : c.lyr.text ? 'Nothing close to your words.' : 'No lyrics found to check.');
+  }
+  const inLang = c.lyr?.lang ? ` (in ${cap(c.lyr.lang)})` : '';
+  if (L?.near) lyr.push(`Lyrics${inLang}${L.about.length ? ` about ${L.about.map(esc).join(' and ')},` : ''} closest to <em>${esc(L.near)}</em> ${onPl()}.`);
+  else if (L?.shared.length) lyr.push(`Lyrics${inLang} share ${L.shared.map(esc).join(', ')}.`);
   if ((lyricsOn() || terms.length) && c.lyr?.unread && c.lyr.title === c.pick?.title) lyr.push(`Lyrics in ${cap(c.lyr.lang)} that couldn't be translated right now, so they don't count.`);
   if (lyr.length) lines.push(lyr.join(' '));
   if (keysOn() && c.feat && c.feat.title === c.pick?.title) lines.push(mixLine(c.feat));
@@ -1536,7 +1597,8 @@ function paintAnalysis(a, partDone) {
     $('#aSides').innerHTML = hbars(sides.map(x => {
       const own = new Set(x.name);
       return [tagName(x.name.join(', ')), x.share, sides[0].share, pct(x.share, 1) + '%', [...x.profile.keys()].filter(t => !own.has(t)).slice(0, 4).map(tagName).join(', ')];
-    })) + `<p class="note">Artists grouped by their Last.fm tags.</p>`;
+    })) + `<p class="note">Artists grouped by their Last.fm tags, checked against Deezer's genre for their songs.</p>`
+      + (sd.fixed || []).map(f => `<p class="note">Last.fm's “${esc(f.name)}” is tagged ${esc(f.was.map(tagName).join(', '))}, but Deezer files these songs under ${esc(f.genres.join(', '))}. ${f.as ? `Read as ${esc(f.as)} instead.` : `Went by Deezer's genre instead.`}</p>`).join('');
   }
 
   if (m) {
@@ -1571,35 +1633,55 @@ function paintAnalysis(a, partDone) {
   }
 }
 
-// every song with what's known about it, sortable by any column
+// every song with what's known about it. sort by a heading, or by anything
+// in the menu above, including measures that aren't columns: those show up
+// as an extra column while they're the sort
+const pc = v => v != null ? Math.round(v * 100) : null;
+const lisOf = (a, s) => a.artists?.find(x => x.name === s.t.artists[0])?.listeners ?? null;
 const SONG_COLS = [
   { k: 'title', name: 'Song', cls: 't', get: s => s.t.title },
   { k: 'artist', name: 'Artist', cls: 'a', get: s => s.t.artists.join(', ') },
   { k: 'year', name: 'Year', n: 1, get: s => s.year > 1900 ? s.year : null },
   { k: 'key', name: 'Key', n: 1, get: s => s.f?.cam?.code ?? null, sortv: s => s.f?.cam ? s.f.cam.n * 2 + (s.f.cam.l === 'B') : null },
-  { k: 'bpm', name: 'BPM', n: 1, get: s => s.f?.bpm || null },
-  { k: 'energy', name: 'Energy', n: 1, get: s => s.f?.energy != null ? Math.round(s.f.energy * 100) : null },
-  { k: 'dance', name: 'Dance', n: 1, get: s => s.f?.dance != null ? Math.round(s.f.dance * 100) : null },
-  { k: 'valence', name: 'Happy', n: 1, get: s => s.f?.valence != null ? Math.round(s.f.valence * 100) : null },
-  { k: 'acoustic', name: 'Acoustic', n: 1, get: s => s.f?.acoustic != null ? Math.round(s.f.acoustic * 100) : null },
+  { k: 'bpm', name: 'BPM', n: 1, get: s => s.f?.bpm || s.bpm || null },
+  { k: 'energy', name: 'Energy', n: 1, get: s => pc(s.f?.energy) },
+  { k: 'dance', name: 'Dance', n: 1, get: s => pc(s.f?.dance) },
+  { k: 'valence', name: 'Happy', n: 1, get: s => pc(s.f?.valence) },
+  { k: 'acoustic', name: 'Acoustic', n: 1, get: s => pc(s.f?.acoustic) },
+];
+// sorts with no column of their own
+const EXTRA_COLS = [
+  { k: 'listeners', name: 'Listeners', n: 1, get: (s, a) => { const l = lisOf(a, s); return l == null ? null : fmt(l) }, sortv: (s, a) => lisOf(a, s) },
+  { k: 'instrumental', name: 'Instrumental', n: 1, get: s => pc(s.f?.instrumental) },
+  { k: 'speech', name: 'Spoken', n: 1, get: s => pc(s.f?.speech) },
+  { k: 'live', name: 'Live', n: 1, get: s => pc(s.f?.live) },
+  { k: 'loud', name: 'Loudness', n: 1, get: s => s.f?.loud != null ? s.f.loud + ' dB' : null, sortv: s => s.f?.loud ?? null },
+];
+const SORT_MENU = [
+  ['', 'playlist order'], ['energy', 'energy'], ['dance', 'danceability'], ['valence', 'happiness'], ['acoustic', 'acousticness'],
+  ['instrumental', 'instrumental'], ['speech', 'spoken words'], ['live', 'sounds live'], ['loud', 'loudness'],
+  ['bpm', 'tempo'], ['key', 'key'], ['year', 'year'], ['listeners', 'how well known'], ['title', 'song name'], ['artist', 'artist'],
 ];
 function paintSongs(a) {
-  const c = SONG_COLS.find(x => x.k === songSort.k);
+  const all = [...SONG_COLS, ...EXTRA_COLS], c = all.find(x => x.k === songSort.k);
+  const cols = EXTRA_COLS.includes(c) ? [...SONG_COLS, c] : SONG_COLS;
   let rows = a.songs.slice();
   if (c) {
     const v = c.sortv || c.get;
-    rows.sort((x, y) => { const p = v(x), q = v(y); if (p == null) return 1; if (q == null) return -1; return (typeof p === 'string' ? p.localeCompare(q) : p - q) * (songSort.down ? -1 : 1) });
+    rows.sort((x, y) => { const p = v(x, a), q = v(y, a); if (p == null) return 1; if (q == null) return -1; return (typeof p === 'string' ? p.localeCompare(q) : p - q) * (songSort.down ? -1 : 1) });
   }
   const shown = songsAll ? rows : rows.slice(0, 25);
-  $('#aSongs').innerHTML = `<div class="st"><table><thead><tr>${SONG_COLS.map(x => `<th class="${x.n ? 'n' : ''}"><button data-k="${x.k}" class="${songSort.k === x.k ? 'on' : ''}">${x.name}${songSort.k === x.k ? (songSort.down ? ' ↓' : ' ↑') : ''}</button></th>`).join('')}</tr></thead><tbody>`
-    + shown.map(s => `<tr>${SONG_COLS.map(x => `<td class="${x.n ? 'n' : x.cls}">${esc(x.get(s) ?? '')}</td>`).join('')}</tr>`).join('')
+  $('#aSongs').innerHTML = `<div class="sortby"><label>Sort by <select id="songSortBy">${SORT_MENU.map(([k, n]) => `<option value="${k}"${(songSort.k || '') === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`
+    + (c ? `<button class="link" id="songSortDir">${songSort.down ? 'highest first' : 'lowest first'}</button>` : '') + `</div>`
+    + `<div class="st"><table><thead><tr>${cols.map(x => `<th class="${x.n ? 'n' : ''}"><button data-k="${x.k}" class="${songSort.k === x.k ? 'on' : ''}">${x.name}${songSort.k === x.k ? (songSort.down ? ' ↓' : ' ↑') : ''}</button></th>`).join('')}</tr></thead><tbody>`
+    + shown.map(s => `<tr>${cols.map(x => `<td class="${x.n ? 'n' : x.cls}">${esc(x.get(s, a) ?? '')}</td>`).join('')}</tr>`).join('')
     + `</tbody></table></div>`
     + (rows.length > 25 ? `<p class="more"><button class="link" id="songsMore">${songsAll ? 'Show fewer' : `Show all ${rows.length}`}</button></p>` : '')
-    + `<p class="note">Click a heading to sort. Energy, Dance, Happy and Acoustic are out of 100.</p>`;
-  for (const b of $('#aSongs').querySelectorAll('th button')) b.onclick = () => {
-    const k = b.dataset.k; songSort = songSort.k === k ? { k, down: !songSort.down } : { k, down: !['title', 'artist'].includes(k) };
-    paintSongs(a);
-  };
+    + `<p class="note">Sort with the menu or a heading. Energy, Dance, Happy and the other measures are out of 100, from ReccoBeats.</p>`;
+  const sortBy = k => { songSort = !k ? { k: null, down: true } : songSort.k === k ? { k, down: !songSort.down } : { k, down: !['title', 'artist'].includes(k) }; paintSongs(a) };
+  for (const b of $('#aSongs').querySelectorAll('th button')) b.onclick = () => sortBy(b.dataset.k);
+  $('#songSortBy').onchange = e => { songSort = { k: null, down: true }; sortBy(e.target.value) };
+  const dir = $('#songSortDir'); if (dir) dir.onclick = () => { songSort = { ...songSort, down: !songSort.down }; paintSongs(a) };
   const more = $('#songsMore'); if (more) more.onclick = () => { songsAll = !songsAll; paintSongs(a) };
 }
 
