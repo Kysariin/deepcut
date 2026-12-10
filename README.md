@@ -21,7 +21,13 @@ camelot key and bpm from reccobeats, so you can see what mixes into what. picks 
 
 ## your own words
 
-type words into "lyrics about" and picks whose lyrics mention them go up. i'll write more about this.
+type words into "lyrics about" and picks whose lyrics mention them go up. a word counts if the lyrics use it or if a part of them means something close ("ocean" finds "sailing to the sea"), and the row quotes that line.
+
+## lyrics by meaning
+
+lyrics are compared by meaning, not word lists. a small language model ([all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), 23 mb, in `src/models/`) runs on your device through onnx runtime (`src/vendor/`), so nothing gets sent anywhere and there's no key. each song's lyrics become a vector once and are saved. a pick's lyrics are scored against the playlist's as a whole, and each row says which song on the playlist they're closest to. themes on the playlist page come from matching lyrics against short descriptions in `src/meaning.js`. if the model can't load, the old word lists in `src/themes.js` take over.
+
+the mood words in the summary ("feels dreamy, ethereal") are the tags people put on the songs on last.fm. last.fm keeps about ten tags a song, mostly genres, so plenty of playlists get none.
 
 ## web version
 

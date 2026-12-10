@@ -6,7 +6,7 @@ import { extname, join, normalize } from 'node:path';
 
 const key = process.env.LASTFM_API_KEY || '';
 const HOSTS = ['ws.audioscrobbler.com', 'api.deezer.com', 'open.spotify.com', 'lrclib.net', 'api.reccobeats.com', 'api.lyrics.ovh', 'music.apple.com'];
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.txt': 'text/plain', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const root = new URL('../src/', import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
 
 createServer(async (req, res) => {

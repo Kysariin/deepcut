@@ -433,7 +433,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
       <div class="anhead"><span id="anState"></span><button class="go" id="anDig" hidden>find songs for it</button></div>
       <div class="an">
         <section><h3>Genres</h3><div id="aSides"></div></section>
-        <section><h3>Mood</h3><div id="aMood"></div></section>
+        <section><h3>Mood</h3><div id="aMood"></div><div id="aVibes"></div></section>
         <section><h3>Decades</h3><div id="aYears"></div></section>
         <section><h3>Popularity</h3><div id="aKnown"></div></section>
         <section><h3>Top artists</h3><div id="aArtists"></div></section>
@@ -478,7 +478,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 <script type="module">
 import { parseSource, loadPlaylist, makeClient, gather, rank, pickTrack, lookupTrack, trackKey, songReach, aimListeners, deepen } from './engine.js';
 import { makeLyrics, playlistThemes, themeMatch, parseWords, wordHits, readable } from './themes.js';
-import { readSong, readWords, profile as meaningProfile, closest, cos, ABOUT } from './meaning.js';
+import { readSong, readWords, profile as meaningProfile, closest, bestLine, cos, ABOUT } from './meaning.js';
+import { vibesOf } from './vibes.js';
 import { features, featureBatcher, mixes, keysMix, tempoMix, label, distance } from './mix.js';
 
 const $ = s => document.querySelector(s);
@@ -665,6 +666,22 @@ $('#form').onsubmit = async e => {
 };
 
 let shownPl = null;
+// the moods listeners tag the playlist's songs with on last.fm, when they do
+let plVibes = null; // { id, tags, read, of }
+async function loadVibes(pl) {
+  plVibes = { id: pl.id, tags: [], read: 0, of: 0, loading: true }; paintVibes();
+  const v = await vibesOf(pl, client).catch(() => null);
+  if (plVibes?.id !== pl.id) return;
+  plVibes = { id: pl.id, ...(v || { tags: [], read: 0, of: 0 }) }; paintVibes(); paintSummary();
+}
+const vibeWords = () => plVibes?.id === shownPl?.id && plVibes.read >= 4 ? plVibes.tags.filter(([, n]) => n >= Math.max(2, plVibes.read * 0.1)).slice(0, 4).map(x => x[0]) : [];
+function paintVibes() {
+  const v = plVibes, el = $('#aVibes'); if (!el) return;
+  const w = vibeWords();
+  el.innerHTML = !v || v.loading ? '' : w.length
+    ? `<p>Listeners on Last.fm tag these songs <em>${w.map(esc).join('</em>, <em>')}</em>.</p><p class="note">Out of ${v.read} songs checked, from each song's tags and its artist's.</p>`
+    : `<p class="note">Listeners on Last.fm rarely tag these songs with moods, only genres.</p>`;
+}
 function showPlaylist(pl) {
   shownPl = pl;
   moveFrom = null; $('#nicheDelta').textContent = ''; $('#lyrDelta').textContent = ''; $('#mixDelta').textContent = '';
@@ -673,6 +690,7 @@ function showPlaylist(pl) {
   $('#plname').textContent = nameOf(pl);
   $('#plcount').textContent = `${pl.tracks.length} tracks`;
   model = null; lyrProfile = null; plFeat = []; paintKeys(); updateLyrics(); paintSummary();
+  loadVibes(pl);
   $('#rows').innerHTML = ''; $('#more').hidden = true; $('#resort').hidden = true;
 }
 
@@ -686,7 +704,7 @@ function paintSummary() {
   // vibes last.fm knows too little about, and the genres they were read as
   const read = (model?.playlist || shownPl)?.read || [];
   const readText = read.map(r => `“${r.word}” as ${r.as.join(', ')}`).join('; ');
-  $('#plsum').textContent = (readText ? `Read ${readText}. ` : '') + (sound ? sound + '.' : '') + (ok ? ` lyrics about ${about.join(', ')}.` : '');
+  $('#plsum').textContent = (readText ? `Read ${readText}. ` : '') + (sound ? sound + '.' : '') + (vibeWords().length ? ` Feels ${vibeWords().slice(0, 3).join(', ')}.` : '') + (ok ? ` Lyrics about ${about.join(', ')}.` : '');
 }
 // the link field holds the top of the screen only until a playlist loads; "new playlist" brings it back
 $('#form').addEventListener('keydown', e => { if (e.key === 'Escape' && model) go('picks') });
@@ -792,15 +810,20 @@ const hitsOf = c => {
   if (!l.text) return [];
   const key = terms.map(t => t.raw).join('|') + (termVecs ? '+' : '');
   if (l.hits?.key === key) return l.hits.list;
-  const exact = new Set(wordHits(terms, l.text)), near = {};
+  const exact = new Set(wordHits(terms, l.text)), near = {}, parts = {};
   if (termVecs && l.song) for (const t of terms) {
     if (exact.has(t.raw) || !termVecs.get(t.raw)) continue;
-    const b = closest(l.song, termVecs.get(t.raw)); if (b.s >= ABOUT) near[t.raw] = b.line;
+    const b = closest(l.song, termVecs.get(t.raw)); if (b.s >= ABOUT) near[t.raw] = b.line, parts[t.raw] = b.part;
   }
   const list = terms.map(t => t.raw).filter(r => exact.has(r) || near[r]);
-  l.hits = { key, list, exact, near };
+  l.hits = { key, list, exact, near, parts };
   return list;
 };
+// the closest single line for each word matched by meaning, to quote
+async function refineHits(c) {
+  const h = c.lyr?.hits; if (!h || !termVecs) return;
+  await Promise.all(Object.keys(h.parts).map(async r => { if (!h.refined?.[r]) { h.near[r] = await bestLine(h.parts[r], termVecs.get(r)); (h.refined ??= {})[r] = true } }));
+}
 // your words as vectors, for reading them by meaning
 let termVecs = null;
 const loadTermVecs = async () => { const want = terms.map(t => t.raw); termVecs = want.length ? await readWords(want).catch(() => null) : null };
@@ -812,7 +835,7 @@ async function themeFor(c) {
   const pick = await pickTrack(model, c, client, opts()).catch(() => null);
   if (!pick) return;
   const have = c.lyr && c.lyr.title === pick.title && !c.lyr.unknown;
-  if (have && (c.lyr.match || !c.lyr.text || !(lyrProfile?.count >= 4))) return;
+  if (have && (c.lyr.match || !c.lyr.text || !(lyrProfile?.count >= 4))) { if (terms.length && c.lyr.song) { hitsOf(c); await refineHits(c) } return }
   if (!have) {
     const l = await lyrics(c.name, pick.title, await altOf(c.name, pick.title));
     // lyrics in another language are read in english; if they couldn't be
@@ -821,8 +844,8 @@ async function themeFor(c) {
     c.lyr = { title: pick.title, unknown: !l, unread: !!l?.text && !en, lang, text: en || '', instrumental: !!l?.instrumental, match: null };
     if (en) c.lyr.song = await readSong(en);
   }
-  c.lyr.hits = null;
   if (c.lyr.text && lyrProfile?.count >= 4) c.lyr.match = matchOf(c.lyr);
+  if (terms.length && c.lyr.song) { hitsOf(c); await refineHits(c) }
 }
 // a pick's lyrics against the playlist's: by meaning when the model read
 // both (how close, which song on the playlist is closest, what both are
@@ -830,9 +853,10 @@ async function themeFor(c) {
 function matchOf(lyr) {
   const pm = lyrProfile.meaning, song = lyr.song;
   if (!pm?.v || !song) return themeMatch(lyrProfile, lyr.text);
-  const near = pm.songs.map(x => [cos(x.v, song.v), x.title]).sort((a, b) => b[0] - a[0])[0];
-  const lean = new Set(pm.labels.slice(0, 12).map(x => x[0]));
-  const about = song.labels.slice(0, 6).filter(([n, sc]) => lean.has(n) && sc >= 0.25).slice(0, 2).map(x => x[0]);
+  // closest song, and the themes it's most about, each against how close
+  // they usually come (else one love song and "falling in love" win everywhere)
+  const near = pm.songs.map(x => [cos(x.v, song.v) - x.usual, x.title]).sort((a, b) => b[0] - a[0])[0];
+  const about = song.labels.filter(([, sc]) => sc >= 0.3).map(([n, sc]) => [n, sc - (pm.usual.get(n) || 0)]).sort((a, b) => b[1] - a[1]).filter(x => x[1] > 0.05).slice(0, 2).map(x => x[0]);
   return { sim: cos(song.v, pm.v), near: near?.[1], about, shared: [] };
 }
 // deezer's spelling of a song, for lyric sites that spell it that way
@@ -962,7 +986,7 @@ const names = (xs, more, unit) => {
   return `${list} ${onPl()}`;
 };
 // up to three lines: who it's close to, what the lyrics have in common, and how it mixes
-const clip = s => s.length > 60 ? s.slice(0, 57).replace(/\s+\S*$/, '') + '…' : s;
+const clip = s => { s = (s || '').replace(/[\s.,;:!?…]+$/, ''); return s.length > 60 ? s.slice(0, 57).replace(/\s+\S*$/, '') + '…' : s };
 function sentence(r) {
   const c = r.c, w = r.why, lines = [];
   // its genre (its top last.fm tag) and year, when they're known
@@ -979,7 +1003,7 @@ function sentence(r) {
     } else if (h) lyr.push(c.lyr.instrumental ? 'Instrumental.' : c.lyr.text ? 'Nothing close to your words.' : 'No lyrics found to check.');
   }
   const inLang = c.lyr?.lang ? ` (in ${cap(c.lyr.lang)})` : '';
-  if (L?.near) lyr.push(`Lyrics${inLang}${L.about.length ? ` about ${L.about.map(esc).join(' and ')},` : ''} closest to <em>${esc(L.near)}</em> ${onPl()}.`);
+  if (L?.near) lyr.push(`Lyrics${inLang}${L.about.length ? ` about ${L.about.map(esc).join(L.about.some(x => / and /.test(x)) ? ', ' : ' and ')},` : ''} closest to <em>${esc(L.near)}</em> ${onPl()}.`);
   else if (L?.shared.length) lyr.push(`Lyrics${inLang} share ${L.shared.map(esc).join(', ')}.`);
   if ((lyricsOn() || terms.length) && c.lyr?.unread && c.lyr.title === c.pick?.title) lyr.push(`Lyrics in ${cap(c.lyr.lang)} that couldn't be translated right now, so they don't count.`);
   if (lyr.length) lines.push(lyr.join(' '));

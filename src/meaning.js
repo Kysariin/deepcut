@@ -111,14 +111,14 @@ async function labels() {
 const songs = new Map();
 export function readSong(text) {
   if (!text) return Promise.resolve(null);
-  const key = 'mean:song:' + hash(text);
+  const key = 'mean:song2:' + hash(text);
   if (!songs.has(key)) songs.set(key, (async () => {
     if (!(await ready())) return null;
     let d = await cacheGet(key);
     if (!d) {
       const ps = passages(text); if (!ps.length) return null;
       const vs = await embed(ps.map(p => p.join(' / ')));
-      d = { v: average(vs), parts: vs.map((v, i) => ({ v, line: ps[i][0] })) };
+      d = { v: average(vs), parts: vs.map((v, i) => ({ v, lines: ps[i] })) };
       cacheSet(key, d, 180 * 864e5);
     }
     const lv = await labels();
@@ -142,9 +142,20 @@ export async function readWords(raws) {
 // mostly under 0.3)
 export const ABOUT = 0.36;
 export function closest(song, v) {
-  let best = { s: -1, line: '' };
-  for (const p of song.parts) { const s = cos(p.v, v); if (s > best.s) best = { s, line: p.line } }
-  return best;
+  let best = { s: -1, part: null };
+  for (const p of song.parts) { const s = cos(p.v, v); if (s > best.s) best = { s, part: p } }
+  return { s: best.s, part: best.part, line: best.part?.lines[0] || '' };
+}
+// the one line of a passage that comes closest to a word, to quote
+const lineVecs = new Map();
+export async function bestLine(part, v) {
+  if (!part?.lines?.length) return '';
+  if (part.lines.length === 1) return part.lines[0];
+  const k = part.lines.join('\n');
+  if (!lineVecs.has(k)) lineVecs.set(k, embed(part.lines).catch(() => null));
+  const vs = await lineVecs.get(k); if (!vs) return part.lines[0];
+  let bi = 0, bs = -2; vs.forEach((x, i) => { const sc = cos(x, v); if (sc > bs) { bs = sc; bi = i } });
+  return part.lines[bi];
 }
 
 // a playlist's lyrics as a whole: the average song, and which labels
@@ -154,5 +165,9 @@ export function profile(read) {
   const v = average(ok.map(x => x.song.v));
   const counts = new Map();
   for (const { song } of ok) for (const [name, s] of song.labels.slice(0, 3)) if (s >= 0.25) counts.set(name, (counts.get(name) || 0) + 1);
-  return { v, songs: ok.map(x => ({ title: x.title, v: x.song.v })), labels: [...counts].sort((a, b) => b[1] - a[1]), count: ok.length };
+  // some songs (plain love songs) and some labels sit close to everything;
+  // how close each usually is, so a match can be judged against that
+  const songsOut = ok.map(x => ({ title: x.title, v: x.song.v, usual: ok.reduce((t, y) => t + (y === x ? 0 : cos(x.song.v, y.song.v)), 0) / Math.max(1, ok.length - 1) }));
+  const usual = new Map(LABELS.map(([name], i) => [name, ok.reduce((t, x) => t + (x.song.labels.find(l => l[0] === name)?.[1] || 0), 0) / ok.length]));
+  return { v, songs: songsOut, usual, labels: [...counts].sort((a, b) => b[1] - a[1]), count: ok.length };
 }
