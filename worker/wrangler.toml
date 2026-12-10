@@ -20,3 +20,8 @@ namespace_id = "2001"
   [ratelimits.simple]
   limit = 1500
   period = 60
+
+# your library on every device (GET/POST /sync), keyed by a hash of the spotify account id
+[[kv_namespaces]]
+binding = "SYNC"
+id = "014579bd01014bddb06c30d39ac614bc"
