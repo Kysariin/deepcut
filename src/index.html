@@ -182,6 +182,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .keptmsg a{color:var(--iris)}
 .keptbar .x{color:var(--muted);margin-left:auto}
 .keptbar.order{padding-top:0;flex-wrap:wrap;gap:6px 18px}
+.allbar{margin-top:28px;border-top:1px solid var(--line);padding-top:16px;flex-wrap:wrap;gap:6px 18px}
+.allbar>span{color:var(--muted)}
 .keptbar.order span:first-child{color:var(--muted)}
 #setsum{cursor:default}
 .pos{font:400 13px var(--mono);color:var(--muted);margin-right:4px}
@@ -462,6 +464,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         </div>
         <div id="rows"></div>
         <button class="go more" id="more" hidden>more</button>
+        <div class="keptbar allbar" id="allbar" hidden><span>every pick, <span id="allN"></span></span><button id="allCopy">copy list</button><button id="allCsv">download csv</button><button id="allSp">save to spotify</button></div>
+        <form class="spform" id="allform" hidden>
+          <label class="nm">Playlist name <input type="text" id="allname" maxlength="100" spellcheck="false"></label>
+          <label class="check"><input type="checkbox" id="allpublic"> public</label>
+          <button class="go" type="submit">save</button>
+          <button class="x" type="button" id="allcancel">cancel</button>
+        </form>
+        <p class="keptmsg" id="allmsg" hidden></p>
       </div>
       <div id="keptView" hidden>
         <div class="keptbar"><button id="copylist">copy list</button><button id="spsave">save to spotify</button><button id="spadd" hidden>add to this playlist</button><button class="x" id="clearkept">clear</button></div>
@@ -1031,6 +1041,7 @@ function render() {
   const l = list.map(r => r.listeners).sort((a, b) => a - b);
   $('#dTypical').textContent = l.length ? `The picks right now: around ${fmt(l[l.length >> 1])} listeners each.` : '';
   keptTab(); paintSummary(); paintNow();
+  $('#allbar').hidden = !rows.length; $('#allN').textContent = `${rows.length} song${rows.length === 1 ? '' : 's'}`;
 }
 $('#more').onclick = async () => {
   shown += PAGE;
@@ -1559,6 +1570,51 @@ const copy = async (btn, text) => {
   try { await navigator.clipboard.writeText(text); const was = btn.textContent; btn.textContent = 'copied'; setTimeout(() => btn.textContent = was, 1400) } catch (e) { oops(e) }
 };
 $('#copylist').onclick = e => copy(e.currentTarget, [...keep.values()].map(k => `${k.artist} – ${k.title}`).join('\n'));
+// every pick at once, in the order on screen (not just the ones loaded so
+// far), to sift through somewhere else. a kept song stays the song you kept
+async function allPicks(btn) {
+  const list = rows.slice(), was = btn.textContent; let done = 0;
+  btn.disabled = true;
+  try {
+    const out = await Promise.all(list.map(async ({ c }) => {
+      const k = keep.get(c.key);
+      const p = k?.title ? { title: k.title } : await pickTrack(model, c, client, opts()).catch(() => null);
+      btn.textContent = `finding songs ${Math.round(++done / list.length * 100)}%`;
+      return p && { artist: k?.artist || c.name, title: p.title, listeners: c.listeners || '', genre: [...new Set(c.tags || [])].slice(0, 3).join(', '), lastfm: c.url || '' };
+    }));
+    return out.filter(Boolean);
+  } finally { btn.disabled = false; btn.textContent = was }
+}
+const allMsg = html => { $('#allmsg').hidden = !html; $('#allmsg').innerHTML = html || '' };
+$('#allCopy').onclick = async e => { const b = e.currentTarget, l = await allPicks(b); copy(b, l.map(x => `${x.artist} – ${x.title}`).join('\n')) };
+$('#allCsv').onclick = async e => {
+  const l = await allPicks(e.currentTarget);
+  const q = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+  const csv = '\ufeff' + [['Artist', 'Title', 'Listeners', 'Genre', 'Last.fm'], ...l.map(x => [x.artist, x.title, x.listeners, x.genre, x.lastfm])].map(r => r.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `${nameOf(model.playlist).replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'deepcut'} picks.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  allMsg(`Downloaded ${l.length} songs. Spotify, Apple Music and others can take a list like this through a transfer service such as Soundiiz or TuneMyMusic.`);
+};
+$('#allSp').onclick = () => {
+  const f = $('#allform');
+  if (!f.hidden) { f.hidden = true; return }
+  $('#allname').value = `${nameOf(model.playlist)}, everything`;
+  f.hidden = false; $('#allname').focus(); $('#allname').select();
+};
+$('#allcancel').onclick = () => { $('#allform').hidden = true };
+$('#allform').onsubmit = async e => {
+  e.preventDefault(); $('#allform').hidden = true;
+  const b = $('#allSp'), name = $('#allname').value.trim() || `${nameOf(model.playlist)}, everything`;
+  try {
+    const l = await allPicks(b);
+    b.disabled = true; allMsg('');
+    const res = await spotify.save(l, { to: 'new', name, public: $('#allpublic').checked, onProgress: f => b.textContent = `saving ${Math.round(f * 100)}%` });
+    allMsg(`Saved ${res.added} song${res.added === 1 ? '' : 's'}. <a href="${esc(res.url)}">Open in Spotify</a>.${res.missing.length ? ` ${res.missing.length} weren't on Spotify.` : ''}`);
+  } catch (err) { allMsg(esc(err.message || err)) }
+  finally { b.disabled = false; b.textContent = 'save to spotify'; paintSpotify() }
+};
 /* ---------- spotify ---------- */
 const paintSpotify = () => {
   $('#spstate').textContent = !spotify.ready ? 'Not set up (no client id in config.js).' : spotify.loggedIn() ? 'Logged in. Your library, kept songs and settings are the same on every device you log in on.' : 'Not logged in. Log in to have your library, kept songs and settings on every device.';

@@ -42,6 +42,11 @@ const JUNK = new Set(['seen live', 'favorites', 'favourite', 'favorite', 'favour
   'french', 'norwegian', 'finnish', 'dutch', 'australian', 'japanese', 'italian', 'polish', 'russian', 'spanish',
   '00s', '90s', '80s', '70s', '10s', '2000s', '1990s', '1980s', 'heard on pandora', 'check out', 'fip']);
 const goodTag = t => t && t.length < 32 && !JUNK.has(t) && !/^\d{4}$/.test(t);
+// tags for things that aren't music: podcasts, audiobooks, tv. last.fm has
+// them too (tagged by the people who scrobble them), and a vibe word few
+// people use can lead straight to them ("marathon": a german gaming podcast)
+export const NOT_MUSIC = /\b(podcasts?|audio ?books?|hörbuch|hörspiel|hoerspiel|radio (show|drama|play)|talk ?(show|radio)|comedy|stand ?up|sketch|interviews?|news|politics|sermons?|lectures?|asmr|tv|television|mtv|series|gameone|let'?s ?plays?|youtubers?|streamers?|audio ?drama|gay ?fish)\b/;
+const musicTag = t => goodTag(t) && !NOT_MUSIC.test(t);
 
 /* ---------- reading the playlist ---------- */
 
@@ -71,7 +76,10 @@ export function parseSource(input) {
 const VIBES = (() => {
   const m = new Map(), def = (words, tags) => words.forEach(w => m.set(w, tags));
   def(['airport', 'airports', 'travel', 'traveling', 'travelling', 'flight', 'plane', 'train ride', 'layover'], ['ambient', 'chillout', 'downtempo', 'lounge']);
-  def(['work out', 'workout', 'working out', 'gym', 'lifting', 'weightlifting', 'running', 'run', 'cardio', 'exercise', 'training', 'pump up', 'hype'], ['energetic', 'edm', 'hip hop', 'upbeat']);
+  def(['work out', 'workout', 'working out', 'gym', 'lifting', 'weightlifting', 'cardio', 'exercise', 'training', 'pump up', 'hype', 'beast mode'], ['edm', 'phonk', 'hip hop', 'electro house']);
+  def(['running', 'run', 'runs', 'jogging', 'jog', 'marathon', 'half marathon', 'marathon training', 'run club', '5k', '10k', 'long run', 'sprint', 'sprinting'], ['drum and bass', 'edm', 'electro house', 'running']);
+  // "energetic" and "upbeat" as last.fm tags are mostly 2000s pop: these are the sound
+  def(['high energy', 'energy', 'energetic', 'adrenaline', 'intense', 'hyped', 'amped'], ['edm', 'drum and bass', 'big room', 'pop punk']);
   def(['gay club', 'gay bar', 'queer club', 'clubbing', 'dancefloor', 'dance floor', 'ballroom', 'drag', 'drag race', 'vogue', 'pride', 'gay anthems'], ['house', 'disco', 'diva', 'dance pop']);
   def(['sapphic', 'wlw', 'gay girl', 'gay girls', 'lesbians'], ['lesbian', 'queer']);
   def(['mlm', 'gay boy', 'gay boys', 'lgbt', 'lgbtq', 'lgbtq+'], ['queer', 'gay']);
@@ -105,7 +113,7 @@ async function inferVibe(get, word, tracks) {
     try {
       const d = JSON.parse(await get(LFM + new URLSearchParams({ method: 'artist.gettoptags', artist: a })));
       for (const t of arr(d?.toptags?.tag).slice(0, 8)) {
-        const k = norm(t.name); if (!goodTag(k) || k === norm(word) || !(+t.count > 0)) continue;
+        const k = norm(t.name); if (!musicTag(k) || k === norm(word) || !(+t.count > 0)) continue;
         sum.set(k, (sum.get(k) || 0) + +t.count); n.set(k, (n.get(k) || 0) + 1);
       }
     } catch { }
@@ -589,6 +597,9 @@ async function artistInfo(lfm, c) {
   if (!a) return;
   c.listeners = +a.stats?.listeners || 0;
   c.tags = arr(a.tags?.tag).map(t => norm(t.name)).filter(goodTag);
+  // a podcast or an audiobook isn't a pick, however close last.fm puts it
+  if (c.tags.slice(0, 3).some(t => NOT_MUSIC.test(t)) && !c.tags.slice(0, 2).some(t => /music|rock|pop|rap|hip|electr|jazz|folk|metal|indie|soundtrack|ost/.test(t) && !NOT_MUSIC.test(t))) c.notMusic = true;
+  c.tags = c.tags.filter(t => !NOT_MUSIC.test(t));
   c.url = a.url;
   if (a.name && sameArtist(a.name, c.name)) c.name = a.name;
 }
@@ -691,7 +702,7 @@ export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), n
   const rows = [];
   for (const c of cands) {
     if (newOnly && c.own) continue;
-    if (nope.has(c.key) || c.same) continue;
+    if (nope.has(c.key) || c.same || c.notMusic) continue;
     // how strongly similar it is. toward either end of the slider this counts
     // for less, so being as obscure (or as known) as asked can win
     const profile = sides[c.side].profile;
