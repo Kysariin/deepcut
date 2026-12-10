@@ -192,19 +192,23 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .details dd.moss{color:var(--moss)}
 /* the analysis: rows of label, bar, count */
 .anhead{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:14px 6px 0;font-size:14px;color:var(--muted)}
-.bars{list-style:none;margin:0 0 6px;padding:0;display:grid;grid-template-columns:minmax(90px,max-content) minmax(80px,240px) max-content;gap:3px 12px;align-items:center}
-.bars li{display:contents}
-.bars .meter{height:6px;background:var(--soft)}
-.bars .meter i{display:block;height:100%;background:var(--deep)}
-.bars .n{font:400 13px var(--mono);color:var(--muted)}
-.sub{color:var(--muted);font-size:14px}
-.hist{display:inline-flex;align-items:flex-end;gap:2px;height:18px;vertical-align:-3px;margin:0 10px 0 2px}
-.hist i{width:5px;background:var(--deep);min-height:1px}
-.moodrow{margin:0 0 8px}
-.moodrow b{font-weight:400;color:var(--ink)}
-.keyed{list-style:none;margin:0;padding:0;columns:2 260px;column-gap:24px}
-.keyed li{break-inside:avoid;overflow-wrap:anywhere}
-.keyed .km{font:400 13px var(--mono);color:var(--muted);margin-right:8px}
+/* the playlist tab: a short written profile */
+.profile{max-width:680px;padding:10px 6px 48px}
+.profile .lead{font-size:17px;line-height:1.65;color:var(--ink);margin:6px 0 4px}
+.profile section{margin-top:30px}
+.profile h3{margin:0 0 8px;font:300 24px/1.15 var(--serif);color:var(--ink);font-variant-numeric:lining-nums}
+.profile p{margin:0 0 10px;line-height:1.65}
+.profile b{font-weight:500;color:var(--ink)}
+.profile .note{font-size:14px;color:var(--muted)}
+.profile button{color:var(--iris)}
+.profile button:hover{color:var(--ink)}
+.profile .check{margin-top:4px}
+.keylist summary{cursor:pointer;color:var(--iris);font-size:14px;margin-top:4px}
+.keylist summary:hover{color:var(--ink)}
+.keylist table{border-collapse:collapse;margin-top:10px;font-size:14px}
+.keylist th{text-align:left;font-weight:400;color:var(--muted);padding:4px 18px 6px 0;border-bottom:1px solid var(--rule)}
+.keylist td{padding:4px 18px 4px 0;border-bottom:1px solid var(--soft);overflow-wrap:anywhere}
+.keylist td:nth-child(-n+2){color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .details .range{display:flex;align-items:center;gap:12px;max-width:420px;color:var(--muted)}
 .details button{color:var(--iris)}
 .details button:hover{color:var(--ink)}
@@ -402,22 +406,18 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
       </div>
       <div id="detailsView" hidden>
       <div class="anhead"><span id="anState"></span><button class="go" id="anDig" hidden>find songs for it</button></div>
-      <dl class="details">
-        <dt>Sides</dt><dd id="aSides">–</dd>
-        <dt>How it feels</dt><dd id="aMood">–</dd>
-        <dt>When it's from</dt><dd id="aYears">–</dd>
-        <dt>How known</dt><dd id="aKnown">–</dd>
-        <dt>Most on it</dt><dd id="aArtists">–</dd>
-        <dt>Sounds like</dt><dd id="dTags"></dd>
-        <dt class="ly">Lyrics are about</dt><dd class="moss ly" id="dThemes"></dd>
-        <dt class="ly">Words that recur</dt><dd class="ly" id="dWords"></dd>
-        <dt class="ly">Lyrics found</dt><dd class="ly" id="dCov"></dd>
-        <dt>Keys</dt><dd id="dKeys">–</dd>
-        <dt>Tempo</dt><dd id="dTempo">–</dd>
-        <dt>Songs by key</dt><dd><ol class="keyed" id="dSongs"></ol></dd>
-        <dt class="dug">Picks right now</dt><dd class="dug" id="dTypical"></dd>
-        <dt id="dOwnArtists">Artists on your playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
-      </dl>
+      <article class="profile">
+        <p class="lead" id="aLead">Looking…</p>
+        <section><h3>What's on it</h3><div id="aSides"></div></section>
+        <section><h3>How it sounds</h3><div id="aMood"></div></section>
+        <section><h3>When it's from</h3><div id="aYears"></div></section>
+        <section><h3>How well known</h3><div id="aKnown"></div></section>
+        <section><h3>Who's on it most</h3><p id="aArtists"></p></section>
+        <section class="ly"><h3>What the lyrics are about</h3><p><span id="dThemes"></span> <span id="dWords"></span></p><p class="note" id="dCov"></p></section>
+        <section><h3>Keys and tempo</h3><p><span id="dTempo"></span> <span id="dKeys"></span></p>
+          <details class="keylist"><summary>Every song by key</summary><table><thead><tr><th>Key</th><th>BPM</th><th>Song</th></tr></thead><tbody id="dSongs"></tbody></table></details></section>
+        <section><h3>For the picks</h3><p class="dug" id="dTypical"></p><label class="check"><input type="checkbox" id="newonly" checked> <span id="dOwnArtists">Leave out artists already on the playlist</span></label></section>
+      </article>
       </div>
     </div>
     <section class="page" id="recentView" hidden>
@@ -682,14 +682,15 @@ async function loadKeys(pl) {
 function paintKeys() {
   paintKeysToggle();
   const n = new Map(); for (const f of plFeat) if (f.cam) n.set(f.cam.code, (n.get(f.cam.code) || 0) + 1);
-  const top = [...n].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, c]) => `${k} (${c})`);
-  $('#dKeys').textContent = top.length ? `${top.join(', ')}. Found for ${plFeat.length} of ${shownPl?.tracks.length ?? '?'} songs.` : '–';
+  const ks = [...n].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  $('#dKeys').textContent = ks.length ? `The most common keys are ${andList(ks.map(([k, c], i) => `${k} (${c}${i ? '' : ' songs'})`))}. Found for ${plFeat.length} of ${shownPl?.tracks.length ?? '?'} songs.` : '';
   const b = plFeat.map(f => f.bpm).filter(Boolean).sort((x, y) => x - y);
   paintSorts();
   // the playlist's songs in wheel order, to see what a pick would sit next to
   const kv = f => f.cam ? f.cam.n * 2 + (f.cam.l === 'B') + (f.bpm || 0) / 1000 : 99;
-  $('#dSongs').innerHTML = [...plFeat].sort((x, y) => kv(x) - kv(y)).map(f => `<li><span class="km">${esc([f.cam?.code, f.bpm].filter(Boolean).join(' · '))}</span>${esc(f.title)}</li>`).join('') || '<li>–</li>';
-  $('#dTempo').textContent = b.length ? `Mostly ${b[b.length >> 2]}–${b[(b.length * 3) >> 2]} BPM, middle ${b[b.length >> 1]}.` : '–';
+  $('#dSongs').innerHTML = [...plFeat].sort((x, y) => kv(x) - kv(y)).map(f => `<tr><td>${esc(f.cam?.code || '')}</td><td>${esc(f.bpm || '')}</td><td>${esc(f.title)}</td></tr>`).join('');
+  $('#dSongs').closest('details').hidden = !plFeat.length;
+  $('#dTempo').textContent = b.length ? `Most songs are between ${b[b.length >> 2]} and ${b[(b.length * 3) >> 2]} BPM, with the middle at ${b[b.length >> 1]}.` : 'Not looked up yet.';
 }
 let fb = null; const featureOf = id => (fb ??= featureBatcher(client))(id);
 // deezer's full song (isrc, release date, bpm), once each
@@ -737,9 +738,9 @@ function updateLyrics() {
   $('#lyrCheck').classList.toggle('off', !!thin); $('#lyrOn').disabled = !!thin;
   paintSliders();
   $('#lyrCheck').title = thin ? `Lyrics found for only ${p.count} of ${p.total} songs, not enough to compare.` : '';
-  $('#dThemes').textContent = !p ? 'Not read yet. Turn on lyrics to read them.' : thin ? 'Not enough lyrics to tell.' : p.top.join(', ');
-  $('#dWords').textContent = !p || thin ? '–' : (p.topWords.join(', ') || '–');
-  $('#dCov').textContent = p ? `${p.count} of ${p.total} songs.` : '–';
+  $('#dThemes').textContent = !p ? 'Not read yet.' : thin ? 'Too few lyrics were found to tell.' : `Mostly ${andList(p.top.slice(0, 4))}.`;
+  $('#dWords').textContent = !p || thin || !p.topWords.length ? '' : `Words that come up a lot: ${andList(p.topWords.slice(0, 8))}.`;
+  $('#dCov').textContent = p ? `From the lyrics of ${p.count} of ${p.total} songs spread across the playlist.` : '';
   paintSummary();
 }
 // lyric match for an artist's current pick, or null if not known (yet)
@@ -850,8 +851,7 @@ function render() {
   }
   $('#more').hidden = shown >= rows.length;
   const l = list.map(r => r.listeners).sort((a, b) => a - b);
-  $('#dTags').textContent = [...model.profile.keys()].slice(0, 12).join(', ') || '–';
-  $('#dTypical').textContent = l.length ? `Around ${fmt(l[l.length >> 1])} listeners each.` : '–';
+  $('#dTypical').textContent = l.length ? `The picks right now have around ${fmt(l[l.length >> 1])} listeners each.` : '';
   keptTab(); paintSummary(); paintNow();
 }
 $('#more').onclick = async () => {
@@ -1058,7 +1058,7 @@ function paintSorts() {
   paintCtl();
   $('.sorts [data-sort=mix]').textContent = `mixes with ${plNoun()}`;
   $('#mixW').setAttribute('aria-label', `how much mixing with ${plNoun()} counts`);
-  $('#dOwnArtists').textContent = fromWords() ? 'Artists in the starting list' : 'Artists on your playlist';
+  $('#dOwnArtists').textContent = fromWords() ? 'Leave out artists from the starting list' : 'Leave out artists already on the playlist';
   for (const b of document.querySelectorAll('.sorts .tab')) b.setAttribute('aria-pressed', b.dataset.sort === sortBy);
   const mix = $('.sorts [data-sort=mix]');
   mix.disabled = !plFeat.length;
@@ -1464,7 +1464,7 @@ async function runAnalysis(pl) {
   paintAnHead();
   if (analysis?.id === pl.id) return;
   const me = analysis = { id: pl.id, a: null, running: true };
-  for (const id of ['#aSides', '#aMood', '#aYears', '#aKnown', '#aArtists']) $(id).textContent = 'Looking…';
+  for (const id of ['#aLead', '#aSides', '#aMood', '#aYears', '#aKnown', '#aArtists']) $(id).textContent = 'Looking…';
   paintAnHead();
   me.a = await analyze(pl, client, (a, part) => { if (analysis === me) { me.a = a; paintAnalysis(a, part) } }).catch(() => null);
   me.running = false;
@@ -1475,7 +1475,8 @@ function paintAnHead() {
   // lyric rows only with lyrics on, pick rows only once there are picks
   for (const el of document.querySelectorAll('#detailsView .ly')) el.hidden = !$('#lyrOn').checked;
   for (const el of document.querySelectorAll('#detailsView .dug')) el.hidden = model?.playlist.id !== shownPl?.id;
-  $('#anState').textContent = !analysis ? '' : analysis.running ? `Looking up all ${n} songs${a ? `, ${a.done} so far` : ''}.` : `${n} songs.`;
+  if (!analysis) $('#aLead').textContent = '';
+  $('#anState').textContent = analysis?.running ? `Looking up all ${n} songs${a ? `, ${a.done} so far` : ''}.` : '';
   // straight from the start screen, nothing's been dug yet
   $('#anDig').hidden = !shownPl || model?.playlist.id === shownPl.id || digging;
 }
@@ -1494,39 +1495,70 @@ async function analyzeFromStart() {
   } catch (err) { oops(err) } finally { prog(null); paintAnHead() }
 }
 const pct = (n, all) => Math.round(100 * n / (all || 1));
-const bars = rows => `<ul class="bars">${rows.map(([lab, n, all, note]) => `<li><span>${esc(lab)}</span><span class="meter"><i style="width:${pct(n, all)}%"></i></span><span class="n">${esc(note ?? n)}</span></li>`).join('')}</ul>`;
-const songName = s => `${esc(s.t.title)} <span class="sub">by ${esc(s.t.artists[0] || '')}</span>`;
-function paintAnalysis(a, part) {
+const andList = xs => xs.length < 2 ? (xs[0] ?? '') : xs.slice(0, -1).join(', ') + ' and ' + xs.at(-1);
+const songName = s => `${esc(s.t.title)} by ${esc(s.t.artists[0] || '')}`;
+// tags as they'd be written: j pop -> J-pop (a hyphen that doesn't break), rnb -> R&B
+const tagName = t => t.replace(/\bj (pop|rock)\b/g, 'J\u2011$1').replace(/\bk pop\b/g, 'K\u2011pop').replace(/\brnb\b/g, 'R&B').replace(/\bedm\b/g, 'EDM').replace(/\buk\b/g, 'UK');
+const sideName = x => tagName(x.name.join(' and '));
+const part = (n, all) => { const f = n / all; return f > .9 ? 'nearly all' : f > .6 ? 'most' : f > .45 ? 'about half' : f > .28 ? 'about a third' : f > .15 ? 'some' : 'a few' };
+function paintAnalysis(a, partDone) {
   paintAnHead();
-  const sd = a.sides;
-  if (sd && !$('#dTags').textContent) $('#dTags').textContent = [...sd.profile.keys()].slice(0, 12).join(', ');
+  const total = a.songs.length, sd = a.sides, m = moodOf(a), y = yearsOf(a), k = knownOf(a);
+  const lead = [`${total} songs.`];
+
   if (sd) {
     const sides = sd.sides;
-    $('#aSides').innerHTML = sides.length > 1
-      ? bars(sides.map(x => [x.name.join(', '), x.share, 1, pct(x.share, 1) + '%'])) + sides.map(x => `<div class="sub">${esc(x.name.join(', '))}: ${esc([...x.profile.keys()].slice(0, 6).join(', '))}</div>`).join('')
-      : `One sound: ${esc([...sd.profile.keys()].slice(0, 6).join(', ')) || '–'}.`;
+    if (sides.length > 1) {
+      const [first, ...rest] = sides;
+      lead.push(`Mostly ${sideName(first)}, with ${andList(rest.map(x => x.share > .2 ? `a big ${sideName(x)} side` : x.share > .1 ? `a ${sideName(x)} side` : `a little ${sideName(x)}`))}.`);
+      $('#aSides').innerHTML = sides.map(x => {
+        const own = new Set(x.name), also = [...x.profile.keys()].filter(t => !own.has(t)).slice(0, 5);
+        return `<p><b>${esc(cap(sideName(x)))}</b>, ${Math.round(x.share * total)} songs. ${also.length ? `Also tagged ${esc(andList(also.map(tagName)))}.` : ''}</p>`;
+      }).join('') + `<p class="note">Sides are groups of artists that Last.fm tags alike. Picks are spread across them by size.</p>`;
+    } else {
+      const tags = [...sd.profile.keys()].slice(0, 6);
+      if (tags.length) lead.push(`Mostly ${tagName(tags[0])}.`);
+      $('#aSides').innerHTML = `<p>One sound throughout: ${esc(andList(tags.map(tagName))) || 'no tags found'}.</p>`;
+    }
   }
-  const m = moodOf(a);
+
+  if (y) {
+    const dec = [...y.decades].sort((p, q) => q[1] - p[1]);
+    lead.push(dec[0][1] / y.n > .5 ? `${cap(part(dec[0][1], y.n))} are from the ${dec[0][0]}s.` : `Mostly from the ${dec[0][0]}s and ${dec[1]?.[0]}s.`);
+    $('#aYears').innerHTML = `<p>${cap(andList(dec.map(([d, n]) => `${n} from the ${d}s`)))}. The oldest is ${songName(y.oldest)} (${y.oldest.year}); the newest, ${songName(y.newest)} (${y.newest.year}).</p>`
+      + `<p class="note">Release years from Deezer, found for ${y.n} of ${total} songs. A re-release can show a later year than the original.</p>`;
+  }
+
   if (m) {
-    const word = (r, v) => v < 0.35 ? r.lo : v > 0.65 ? r.hi : 'in between';
-    const hist = v => { const b = Array(10).fill(0); for (const x of v) b[Math.min(9, Math.floor(x * 10))]++; const mx = Math.max(...b); return `<span class="hist" aria-hidden="true">${b.map(n => `<i style="height:${Math.round(100 * n / mx)}%"></i>`).join('')}</span>` };
-    $('#aMood').innerHTML = m.rows.map(r => `<div class="moodrow"><b>${r.name}</b> ${hist(r.values)}mostly ${esc(word(r, r.mid))}.<br><span class="sub">${r.top}: ${songName(r.top1)}.${r.bottom ? ` ${r.bottom}: ${songName(r.bottom1)}.` : ''}</span></div>`).join('')
-      + `<div class="sub">From ReccoBeats, for ${m.n} of ${a.songs.length} songs.</div>`;
-  } else if (part !== 'mood' && !analysis?.running) $('#aMood').textContent = 'ReccoBeats has too few of these songs to say.';
-  const y = yearsOf(a);
-  if (y) $('#aYears').innerHTML = bars(y.decades.map(([d, n]) => [d + 's', n, Math.max(...y.decades.map(x => x[1])), n]))
-    + `<div class="sub">Oldest: ${songName(y.oldest)} (${y.oldest.year}). Newest: ${songName(y.newest)} (${y.newest.year}). Middle year ${y.mid}. Found for ${y.n} of ${a.songs.length} songs; a re-release can show a later year.</div>`;
-  const k = knownOf(a);
+    const word = (r, v) => v < 0.35 ? `mostly ${r.lo}` : v > 0.65 ? `mostly ${r.hi}` : `between ${r.lo} and ${r.hi}`;
+    const the = t => 'the ' + t[0].toLowerCase() + t.slice(1);
+    // short words for the opening: intense, bright, danceable
+    lead.push(`It sounds ${andList(m.rows.slice(0, 3).map(r => word(r, r.mid).replace(/^mostly /, '').replace(/ or \w+/g, '')))}.`);
+    $('#aMood').innerHTML = m.rows.map(r => `<p><b>${esc(cap(word(r, r.mid)))}.</b> ${cap(the(r.top))} is ${songName(r.top1)}${r.bottom ? `; ${the(r.bottom)}, ${songName(r.bottom1)}` : ''}.</p>`).join('')
+      + `<p class="note">Measured by ReccoBeats, for ${m.n} of ${total} songs.</p>`;
+  } else if (partDone !== 'mood' && !analysis?.running) $('#aMood').innerHTML = '<p>ReccoBeats has too few of these songs to say.</p>';
+
   if (k) {
-    $('#aKnown').innerHTML = bars(k.bands.map(b => [b.name, b.n, k.n, pct(b.n, k.n) + '%']))
-      + `<div class="sub">The middle artist has about ${fmt(k.mid)} listeners on Last.fm. <button class="link" id="aMatch">Set the known–obscure slider to match</button></div>`;
+    const big = [...k.bands].sort((p, q) => q.n - p.n)[0];
+    lead.push(`The artists are mostly ${big.name === 'deep cuts' ? 'small' : big.name}: the middle one has about ${fmt(k.mid)} listeners on Last.fm.`);
+    $('#aKnown').innerHTML = `<p>The middle artist has about ${fmt(k.mid)} listeners on Last.fm. ${cap(andList(k.bands.filter(b => b.n).map(b => `${pct(b.n, k.n)}% ${b.name}`)))}.</p>`
+      + `<p class="note">Household names have over 2m listeners, well known over 500k, mid-sized over 50k, and deep cuts fewer.</p>`
+      + `<p><button class="link" id="aMatch">Aim the picks at the same level</button></p>`;
     $('#aMatch').onclick = () => {
       const v = Math.round(k.niche * 100);
       if (model?.playlist.id === shownPl?.id) { $('#niche').value = v; paintSliders(); $('#niche').dispatchEvent(new Event('input')); go('picks') }
       else { pendingNiche = v; $('#anDig').click() }
     };
   }
-  if (a.artists) $('#aArtists').innerHTML = esc(a.artists.slice(0, 12).map(x => `${x.name} (${x.n}${x.listeners ? `, ${fmt(x.listeners)} listeners` : ''})`).join(', ')) + (a.artists.length > 12 ? `, and ${a.artists.length - 12} more.` : '.');
+
+  if (a.artists) {
+    const top = a.artists.filter(x => x.n > 1), by = new Map();
+    for (const x of top.slice(0, 10)) { if (!by.has(x.n)) by.set(x.n, []); by.get(x.n).push(x.name) }
+    const groups = [...by].map(([n, names], i) => names.length === 1 ? `${esc(names[0])}${i ? ` with ${n}` : ` has the most, with ${n} songs`}` : `${esc(andList(names))} with ${n} each`);
+    $('#aArtists').innerHTML = top.length ? `${groups[0]}${groups.length > 1 ? `. Then ${andList(groups.slice(1))}` : ''}. ${a.artists.length} artists in all${top.length > 10 ? `, ${top.length} of them with more than one song` : ''}.`
+      : `${a.artists.length} artists, each with one song.`;
+  }
+  $('#aLead').textContent = lead.join(' ').replace(/<[^>]+>/g, '');
   // the key and tempo section fills from the same lookups, if it hasn't yet
   if (shownPl?.id === a.pl.id && !plFeat.length) {
     const f = a.songs.filter(s => s.f && (s.f.cam || s.f.bpm)).map(s => ({ title: s.t.title, ...s.f }));

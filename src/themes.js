@@ -189,6 +189,10 @@ export function makeLyrics(get, store = globalThis.localStorage, translate = nul
 
 /* ---------- the playlist's profile ---------- */
 
+// slurs and swearing say little about what a playlist is about; they're left
+// out of the words shown (they still count in the matching)
+const RUDE = /^(nigg|fuck|shit|bitch|fag|puss|dick|hoe|cunt|motherf)/;
+
 export async function playlistThemes(pl, lyrics, onProgress = () => {}) {
   let done = 0;
   // 24 songs spread across the playlist are enough to tell what it's about,
@@ -210,7 +214,7 @@ export async function playlistThemes(pl, lyrics, onProgress = () => {}) {
     count: docs.length, total: sample.length,
     th: unit(th), words: unit(words),
     top: [...th].sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]),
-    topWords: [...df].filter(([t, n]) => n >= 3 && t.length > 3).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0]),
+    topWords: [...df].filter(([t, n]) => n >= 3 && t.length > 3 && !RUDE.test(t)).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0]),
   };
 }
 
