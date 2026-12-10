@@ -618,16 +618,31 @@ async function romanised(dz, name) {
     return arr(d?.data).map(a => a.name).find(n => n && !otherScript(n)) || null;
   } catch { return null }
 }
-async function acrossScripts(dz, list, seeds) {
-  const own = new Set(seeds.keys());
+// one artist under two names, in its own script and romanised (ヨルシカ and
+// Yorushika, 幾田りら and Lilas Ikuta): last.fm keeps them apart, deezer
+// knows they're the same. a pick that's a playlist artist under its other name
+// counts as the playlist's; two picks that are one artist become one (the
+// stronger), so its songs don't come up twice. `all`: every pick so far
+async function acrossScripts(dz, list, seeds, all = list) {
+  const own = new Set(seeds.keys()), alias = new Map(); // romanised key -> the seed's own name
   // the playlist's artists in another script, as romanised names too
   const foreign = [...seeds.values()].filter(s => otherScript(s.name)).slice(0, 40);
-  await Promise.all(foreign.map(async s => { const r = await romanised(dz, s.name); if (r) own.add(artistKey(r)) }));
-  await Promise.all(list.filter(c => !c.own).map(async c => {
-    if (own.has(c.key)) { c.own = true; return }
+  await Promise.all(foreign.map(async s => { const r = await romanised(dz, s.name); if (r) { own.add(artistKey(r)); alias.set(artistKey(r), s.name) } }));
+  const byKey = new Map(all.map(c => [c.key, c]));
+  await Promise.all(list.filter(c => !c.same).map(async c => {
+    if (!c.own && own.has(c.key)) c.own = true;
     if (!otherScript(c.name)) return;
-    const r = await romanised(dz, c.name);
-    if (r && own.has(artistKey(r))) c.own = true;
+    const r = await romanised(dz, c.name); if (!r) return;
+    const k = artistKey(r);
+    c.alias = alias.get(k) || r;
+    if (own.has(k)) c.own = true;
+    const twin = byKey.get(k);
+    if (twin && twin !== c && !twin.same) {
+      const [keep, drop] = base(twin) >= base(c) ? [twin, c] : [c, twin];
+      drop.same = keep.key; keep.alias ??= drop.name;
+      for (const [n, x] of drop.via) keep.via.set(n, Math.max(keep.via.get(n) || 0, x));
+      if (drop.own) keep.own = true;
+    }
   }));
 }
 
@@ -676,7 +691,7 @@ export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), n
   const rows = [];
   for (const c of cands) {
     if (newOnly && c.own) continue;
-    if (nope.has(c.key)) continue;
+    if (nope.has(c.key) || c.same) continue;
     // how strongly similar it is. toward either end of the slider this counts
     // for less, so being as obscure (or as known) as asked can win
     const profile = sides[c.side].profile;
@@ -764,7 +779,7 @@ export async function deepen(model, client, onProgress = () => {}) {
   })));
   const add = [...fresh.values()].sort((a, b) => base(b) - base(a)).slice(0, 70);
   await Promise.all(add.map(c => artistInfo(lfm, c)));
-  await Promise.all([collabs(lfm, add, model.seeds), acrossScripts(client.dz, add, model.seeds)]);
+  await Promise.all([collabs(lfm, add, model.seeds), acrossScripts(client.dz, add, model.seeds, [...model.cands, ...add])]);
   model.cands.push(...add.filter(c => c.listeners != null));
   return true;
 }
@@ -781,8 +796,10 @@ export const aimListeners = niche => Math.pow(10, 6.2 - 2.2 * niche);
 export async function pickTrack(model, c, client, { niche = 0.5 } = {}) {
   if (c.pick) return c.pick;
   const d = await client.lfm('artist.gettoptracks', { artist: c.name, limit: '15', ...(c.exact && { autocorrect: '0' }) });
-  const tops = arr(d?.toptracks?.track).filter(t => !model.have.has(trackKey(c.name, t.name))).map(t => ({ title: t.name, lis: +t.listeners || 0 }));
-  const linked = [...c.tracks.values()].sort((a, b) => b.score - a.score)[0];
+  // not a song already on the playlist, under either of the artist's names
+  const onIt = t => model.have.has(trackKey(c.name, t.name)) || (c.alias && model.have.has(trackKey(c.alias, t.name)));
+  const tops = arr(d?.toptracks?.track).filter(t => !onIt(t)).map(t => ({ title: t.name, lis: +t.listeners || 0 }));
+  const linked = [...c.tracks.values()].filter(t => !onIt({ name: t.title })).sort((a, b) => b.score - a.score)[0];
   const target = aimListeners(niche) / 3;
   if (linked) {
     const lis = tops.find(t => sameTitle(t.title, linked.title))?.lis || 0;

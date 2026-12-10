@@ -1050,7 +1050,12 @@ function wireLinks(el, info) {
   const sp = el.querySelector('.sp'); sp.href = info.spotify; sp.hidden = false;
   if (info.deezer) { const dz = el.querySelector('.dz'); dz.href = info.deezer; dz.hidden = false }
   if (info.cover) { const img = el.querySelector('img'); img.src = info.cover; img.hidden = false }
-  if (info.preview) { const b = el.querySelector('.play'); b.hidden = false; b.onclick = async () => playToggle(b, await previewOf(info)) }
+  if (info.preview) {
+    const b = el.querySelector('.play'), k = songOf(info); b.hidden = false; b.dataset.song = k;
+    b.onclick = async () => playToggle(b, k, () => previewOf(info));
+    // a row drawn again (keeping a song redraws the list) while its song plays
+    if (playingSong === k) { playing = b; paintPlay() }
+  }
 }
 
 // "32k listeners. Close to Collide, Kidneythieves and 3 more of yours. Lyrics share the body, death."
@@ -1645,7 +1650,11 @@ $('#lyrW').addEventListener('input', () => { markMove('#lyrDelta'); paintSliders
 $('#newonly').onchange = () => rerankWithThemes(true);
 
 /* ---------- audio ---------- */
-const audio = $('#audio'); let playing = null;
+// the song playing, not its button: the list is redrawn under it, and the
+// new row's button has to show pause (and pause it)
+const audio = $('#audio'); let playing = null, playingSong = null;
+const songOf = info => String(info.deezerId || info.preview);
+const paintPlay = () => { if (!playing) return; const on = !audio.paused; playing.classList.toggle('on', on); playing.innerHTML = on ? PAUSE : PLAY };
 // deezer's preview links stop working about 15 minutes after they're handed
 // out, and saved answers keep the old one: ask deezer again when it's stale
 const stale = url => { const m = /exp=(\d+)/.exec(url || ''); return !!m && +m[1] * 1000 < Date.now() + 30000 };
@@ -1654,14 +1663,16 @@ async function previewOf(info) {
   try { const t = JSON.parse(await get('https://api.deezer.com/track/' + info.deezerId, { fresh: true })); if (t?.preview) info.preview = t.preview } catch { }
   return info.preview;
 }
-function playToggle(btn, url) {
-  if (playing === btn && !audio.paused) { audio.pause(); return }
+async function playToggle(btn, song, urlOf) {
+  if (playingSong === song) { playing = btn; if (audio.paused) audio.play().catch(oops); else audio.pause(); return }
   if (playing) { playing.classList.remove('on'); playing.innerHTML = PLAY }
-  playing = btn; audio.src = url; audio.play().catch(oops);
-  btn.classList.add('on'); btn.innerHTML = PAUSE;
+  playing = btn; playingSong = song; btn.classList.add('on'); btn.innerHTML = PAUSE;
+  const url = await urlOf(); if (playingSong !== song) return;
+  audio.src = url; audio.play().catch(oops);
 }
-audio.addEventListener('pause', () => { if (playing) { playing.classList.remove('on'); playing.innerHTML = PLAY } });
-audio.addEventListener('play', () => { if (playing) { playing.classList.add('on'); playing.innerHTML = PAUSE } });
+audio.addEventListener('pause', paintPlay);
+audio.addEventListener('play', paintPlay);
+audio.addEventListener('ended', () => { paintPlay(); playingSong = null });
 
 /* ---------- start ---------- */
 // back where you left off. older versions kept just the link
