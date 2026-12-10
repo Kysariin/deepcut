@@ -89,6 +89,12 @@ a{color:inherit;text-decoration:none}
 .pltop{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
 .head h2{margin:0;font:300 27px/1.1 var(--serif);color:var(--ink);overflow-wrap:anywhere}
 .head .n{font-size:14px;color:var(--muted);white-space:nowrap}
+.hacts{display:inline-flex;gap:14px;margin-left:4px}
+.hact{font-size:13px;color:var(--muted)}
+.hact:hover{color:var(--ink)}
+.head h2 input{font:inherit;color:inherit;background:transparent;border:0;border-bottom:1px solid var(--deep);outline:0;padding:0;width:min(100%,22ch);user-select:text}
+.editnote{font-size:14px;color:var(--body);margin:0}
+.editnote button{color:var(--iris);margin-left:6px}
 .sum{margin:0;font-size:14px;line-height:1.5;color:var(--body)}
 .tab{font-size:14px;color:var(--muted);padding:4px 0;white-space:nowrap}
 .tab:hover{color:var(--ink)}
@@ -321,6 +327,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
   </header>
 
   <form class="start" id="form" autocomplete="off">
+    <p class="editnote" id="editNote" hidden></p>
     <div class="modes" role="group" aria-label="start from">
       <button type="button" id="modePl" aria-pressed="true">from a playlist</button>
       <button type="button" id="modeVibe" aria-pressed="false">from genres &amp; vibes</button>
@@ -346,7 +353,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
       <div class="head">
         <img id="cover" alt="" hidden>
         <div class="plt">
-          <div class="pltop"><h2 id="plname"></h2><span class="n" id="plcount"></span></div>
+          <div class="pltop"><h2 id="plname"></h2><span class="n" id="plcount"></span><span class="hacts"><button class="hact" id="rename">rename</button><button class="hact" id="editSearch">change the search</button></span></div>
           <p class="sum" id="plsum"></p>
         </div>
       </div>
@@ -601,7 +608,8 @@ $('#form').onsubmit = async e => {
     // on the web spotify's own api reads the playlist (yours only); the app and preview read the public page
     const pl = src.kind === 'spotify' && mode === 'web' ? await spotify.loadSpotify(src) : await loadPlaylist(src, get);
     localStorage.setItem('deepcut:start', JSON.stringify(st));
-    showPlaylist(pl); remember(pl, st);
+    const was = editing; setEditing(null);
+    remember(pl, st, was); showPlaylist(pl); curSt = st;
     // your songs' keys start now, at low priority: deezer is free while last.fm works
     if (keysOn()) loadKeys(pl).catch(() => { });
     status('Asking Last.fm and Deezer who sounds close.');
@@ -632,7 +640,7 @@ function showPlaylist(pl) {
   moveFrom = null; $('#nicheDelta').textContent = ''; $('#lyrDelta').textContent = ''; $('#mixDelta').textContent = '';
   $('#needkey').hidden = true; go('picks');
   $('#cover').hidden = !pl.cover; if (pl.cover) $('#cover').src = pl.cover;
-  $('#plname').textContent = pl.name;
+  $('#plname').textContent = nameOf(pl);
   $('#plcount').textContent = `${pl.tracks.length} tracks`;
   model = null; lyrProfile = null; plFeat = []; paintKeys(); updateLyrics(); paintSummary();
   $('#rows').innerHTML = ''; $('#more').hidden = true; $('#resort').hidden = true;
@@ -1104,7 +1112,7 @@ function keptTab() {
   }
   $('#keptN').hidden = !keep.size; $('#keptN').textContent = keep.size;
 }
-for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go);
+for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => { if (b.dataset.go === 'new') setEditing(null); go(b.dataset.go) };
 // ctrl+1..6 jumps between sections
 const ORDER = ['new', 'picks', 'kept', 'playlist', 'recent', 'settings'];
 document.addEventListener('keydown', e => {
@@ -1115,9 +1123,24 @@ document.addEventListener('keydown', e => {
 /* ---------- recent ---------- */
 // each dig, newest first: what was asked for, so it can be run again
 const recents = () => { try { return JSON.parse(localStorage.getItem('deepcut:recent') || '[]') } catch { return [] } };
-function remember(pl, st) {
-  const list = recents().filter(r => r.id !== pl.id);
-  list.unshift({ id: pl.id, name: pl.name, cover: pl.cover || '', n: pl.tracks.length, words: !!pl.fromWords, st, at: Date.now() });
+// a name you gave a dig, over the playlist's own (or the words')
+const nameOf = pl => localStorage.getItem('deepcut:title:' + pl.id) || pl.name;
+// `was`: the id of the dig this one changes. it takes that one's place in the
+// list, and its name, kept songs and settings come along
+function remember(pl, st, was) {
+  let list = recents();
+  const at = was && was !== pl.id ? list.findIndex(r => r.id === was) : -1;
+  if (at >= 0) {
+    for (const k of ['deepcut:', 'deepcut:title:', 'deepcut:spname:']) {
+      const old = localStorage.getItem(k + was);
+      if (old != null && localStorage.getItem(k + pl.id) == null) localStorage.setItem(k + pl.id, old);
+      localStorage.removeItem(k + was);
+    }
+  }
+  const entry = { id: pl.id, name: nameOf(pl), cover: pl.cover || '', n: pl.tracks.length, words: !!pl.fromWords, st, at: Date.now() };
+  list = list.filter(r => r.id !== pl.id);
+  const i = at >= 0 ? list.findIndex(r => r.id === was) : -1;
+  if (i >= 0) list.splice(i, 1, entry); else list.unshift(entry);
   localStorage.setItem('deepcut:recent', JSON.stringify(list.slice(0, 30)));
 }
 const ago = t => { const m = (Date.now() - t) / 6e4; return m < 2 ? 'just now' : m < 60 ? `${Math.round(m)} minutes ago` : m < 1440 ? `${Math.round(m / 60)} hours ago` : m < 2880 ? 'yesterday' : `${Math.round(m / 1440)} days ago` };
@@ -1301,13 +1324,13 @@ async function saveKept(btn, to, opts2 = {}) {
 $('#spsave').onclick = () => {
   const f = $('#spform');
   if (!f.hidden) { f.hidden = true; return }
-  $('#spname').value = localStorage.getItem('deepcut:spname:' + model.playlist.id) || `${model.playlist.name} picks`;
+  $('#spname').value = localStorage.getItem('deepcut:spname:' + model.playlist.id) || `${nameOf(model.playlist)} picks`;
   f.hidden = false; $('#spname').focus(); $('#spname').select();
 };
 $('#spcancel').onclick = () => { $('#spform').hidden = true };
 $('#spform').onsubmit = e => {
   e.preventDefault();
-  const name = $('#spname').value.trim() || `${model.playlist.name} picks`;
+  const name = $('#spname').value.trim() || `${nameOf(model.playlist)} picks`;
   localStorage.setItem('deepcut:spname:' + model.playlist.id, name);
   $('#spform').hidden = true;
   saveKept($('#spsave'), 'new', { name, public: $('#sppublic').checked });
@@ -1391,6 +1414,42 @@ try {
   const old = localStorage.getItem('deepcut:last');
   fillStart(st || (old && /spotify|deezer|apple/.test(parseSource(old)?.kind) ? { mode: 'pl', link: old } : { mode: 'pl' }));
 } catch { fillStart({ mode: 'pl' }) }
+/* ---------- changing a dig ---------- */
+// the start form as it was for what's showing; "change the search" brings it
+// back, and digging again then updates that entry in recent instead of adding one
+let curSt = null, editing = null;
+function setEditing(id) {
+  editing = id;
+  const n = id && recents().find(r => r.id === id)?.name;
+  $('#editNote').hidden = !id;
+  $('#editNote').innerHTML = id ? `Changing the search for “${esc(n || 'this')}”. Finding songs updates it in recent. <button type="button" id="editFresh">start something new instead</button>` : '';
+  if (id) $('#editFresh').onclick = () => { setEditing(null); fillStart({ mode: startMode }) };
+}
+$('#editSearch').onclick = () => {
+  const pl = shownPl; if (!pl) return;
+  const st = curSt || recents().find(r => r.id === pl.id)?.st;
+  if (st) fillStart(st);
+  setEditing(pl.id); go('new');
+};
+// renaming: the name in the header becomes a text box
+$('#rename').onclick = () => {
+  const pl = shownPl; if (!pl || $('#plname input')) return;
+  const box = document.createElement('input'); box.value = nameOf(pl); box.setAttribute('aria-label', 'name');
+  $('#plname').textContent = ''; $('#plname').appendChild(box); box.focus(); box.select();
+  let done = false;
+  const finish = keepIt => {
+    if (done) return; done = true;
+    const v = box.value.trim();
+    if (keepIt && v && v !== pl.name) localStorage.setItem('deepcut:title:' + pl.id, v);
+    else if (keepIt && (!v || v === pl.name)) localStorage.removeItem('deepcut:title:' + pl.id);
+    const list = recents(), r = list.find(x => x.id === pl.id);
+    if (r) { r.name = nameOf(pl); localStorage.setItem('deepcut:recent', JSON.stringify(list)) }
+    $('#plname').textContent = nameOf(pl);
+  };
+  box.onkeydown = e => { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false) };
+  box.onblur = () => finish(true);
+};
+
 /* ---------- playlist analysis ---------- */
 // the playlist tab: what's on it. runs once per playlist, the first time the
 // tab is opened (or straight away from "or just analyze it")
@@ -1424,7 +1483,7 @@ async function analyzeFromStart() {
   prog(0.05); status('Reading the playlist.');
   try {
     const pl = src.kind === 'spotify' && mode === 'web' ? await spotify.loadSpotify(src) : await loadPlaylist(src, get);
-    showPlaylist(pl); status(''); prog(null); anStart = st;
+    showPlaylist(pl); status(''); prog(null); anStart = curSt = st;
     go('playlist'); await runAnalysis(pl);
   } catch (err) { oops(err) } finally { prog(null); paintAnHead() }
 }
