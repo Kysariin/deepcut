@@ -209,11 +209,14 @@ export async function playlistThemes(pl, lyrics, onProgress = () => {}) {
   const words = new Map();
   for (const d of docs) for (const [t, n] of d.tf) if (df.get(t) >= 2) words.set(t, (words.get(t) || 0) + (1 + Math.log(n)) * Math.log(1 + docs.length / df.get(t)));
   const th = new Map(); for (const d of docs) for (const [k, v] of d.th) th.set(k, (th.get(k) || 0) + v / docs.length);
+  // how many songs lean on each theme (it's a fair share of that song's themes)
+  const songs = new Map(); for (const d of docs) for (const [k, v] of d.th) if (v >= 0.3) songs.set(k, (songs.get(k) || 0) + 1);
 
   return {
     count: docs.length, total: sample.length,
-    th: unit(th), words: unit(words),
-    top: [...th].sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]),
+    th: unit(th), words: unit(words), songs,
+    // named in the order of how many songs lean on them, as the playlist page shows
+    top: [...th].sort((a, b) => (songs.get(b[0]) || 0) - (songs.get(a[0]) || 0) || b[1] - a[1]).slice(0, 6).map(x => x[0]),
     topWords: [...df].filter(([t, n]) => n >= 3 && t.length > 3 && !RUDE.test(t)).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0]),
   };
 }
