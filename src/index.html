@@ -452,11 +452,12 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 
 <script type="module">
 import { parseSource, loadPlaylist, makeClient, gather, rank, pickTrack, lookupTrack, trackKey, songReach, aimListeners, deepen } from './engine.js';
-import { makeLyrics, playlistThemes, themeMatch, parseWords, wordHits } from './themes.js';
+import { makeLyrics, playlistThemes, themeMatch, parseWords, wordHits, readable } from './themes.js';
 import { features, featureBatcher, mixes, keysMix, tempoMix, label, distance } from './mix.js';
 
 const $ = s => document.querySelector(s);
-import { get, api, mode } from './net.js';
+import { get, api, mode, translate } from './net.js';
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 import { cacheClear } from './cache.js';
 import { analyze, moodOf, yearsOf, knownOf } from './analyze.js';
 import * as spotify from './spotify.js';
@@ -511,7 +512,7 @@ $('#clearrecent').onclick = e => { localStorage.removeItem('deepcut:recent'); e.
 
 /* ---------- state ---------- */
 let client = makeClient(get);
-const lyrics = makeLyrics(get);
+const lyrics = makeLyrics(get, undefined, translate);
 let lyrProfile = null;
 let terms = []; // your own words, from the "lyrics about" field
 let plFeat = []; // the playlist's own songs with key and tempo
@@ -744,7 +745,7 @@ function updateLyrics() {
 // lyric match for an artist's current pick, or null if not known (yet)
 const themeOf = c => c.lyr && c.pick && c.lyr.title === c.pick.title && c.lyr.match ? c.lyr.match.sim : null;
 // which of your words the pick's lyrics mention: [] none, null not read yet
-const hitsOf = c => c.lyr && c.pick && c.lyr.title === c.pick.title && !c.lyr.unknown ? (c.lyr.text ? wordHits(terms, c.lyr.text) : []) : null;
+const hitsOf = c => c.lyr && c.pick && c.lyr.title === c.pick.title && !c.lyr.unknown && !c.lyr.unread ? (c.lyr.text ? wordHits(terms, c.lyr.text) : []) : null;
 // for ranking: null with no words set, undefined while unread, else the share mentioned
 const wordsOf = c => { if (!terms.length) return null; const h = hitsOf(c); return h === null ? undefined : h.length / terms.length };
 const wantLyrics = () => lyricsOn() || terms.length > 0;
@@ -753,7 +754,10 @@ async function themeFor(c) {
   const pick = await pickTrack(model, c, client, opts()).catch(() => null);
   if (!pick || (c.lyr && c.lyr.title === pick.title && !c.lyr.unknown)) return;
   const l = await lyrics(c.name, pick.title, await altOf(c.name, pick.title));
-  c.lyr = { title: pick.title, unknown: !l, text: l?.text || '', instrumental: !!l?.instrumental, match: l?.text && lyrProfile?.count >= 4 ? themeMatch(lyrProfile, l.text) : null };
+  // lyrics in another language are read in english; if they couldn't be
+  // translated they don't count either way (unread)
+  const en = readable(l), lang = l?.text && l.lang !== 'english' ? l.lang : null;
+  c.lyr = { title: pick.title, unknown: !l, unread: !!l?.text && !en, lang, text: en || '', instrumental: !!l?.instrumental, match: en && lyrProfile?.count >= 4 ? themeMatch(lyrProfile, en) : null };
 }
 // deezer's spelling of a song, for lyric sites that spell it that way
 const altOf = (artist, title) => lookup(artist, title).then(i => i?.artistName ? { artist: i.artistName, title: i.titleName } : null, () => null);
@@ -891,7 +895,8 @@ function sentence(r) {
   const L = lyricsOn() && c.lyr && c.lyr.title === c.pick?.title ? c.lyr.match : null;
   const lyr = [];
   if (terms.length) { const h = hitsOf(c); if (h?.length) lyr.push(`Mentions ${h.map(x => `<em>${esc(x)}</em>`).join(', ')}.`); else if (h) lyr.push(c.lyr.instrumental ? 'Instrumental.' : c.lyr.text ? 'Mentions none of your words.' : 'No lyrics found to check.') }
-  if (L?.shared.length) lyr.push(`Lyrics share ${L.shared.map(esc).join(', ')}.`);
+  if (L?.shared.length) lyr.push(`Lyrics${c.lyr.lang ? ` (in ${cap(c.lyr.lang)})` : ''} share ${L.shared.map(esc).join(', ')}.`);
+  if ((lyricsOn() || terms.length) && c.lyr?.unread && c.lyr.title === c.pick?.title) lyr.push(`Lyrics in ${cap(c.lyr.lang)} that couldn't be translated right now, so they don't count.`);
   if (lyr.length) lines.push(lyr.join(' '));
   if (keysOn() && c.feat && c.feat.title === c.pick?.title) lines.push(mixLine(c.feat));
   return lines.map(l => `<span class="ln">${l}</span>`).join('');
@@ -969,9 +974,9 @@ async function toggleWords(el, artist, title) {
   el.querySelector('.info').appendChild(box);
   const l = await lyrics(artist, title, await altOf(artist, title));
   if (!box.isConnected) return;
-  box.textContent = l?.text ? l.text.trim() : l?.instrumental ? 'Instrumental, according to lrclib.' : l ? 'No lyrics found on lrclib or lyrics.ovh.' : "The lyrics sites didn't answer. Try again in a minute.";
+  box.textContent = l?.text ? l.text.trim() + (l.en ? `\n\nIn English:\n${l.en.trim()}` : '') : l?.instrumental ? 'Instrumental, according to lrclib.' : l ? 'No lyrics found on lrclib or lyrics.ovh.' : "The lyrics sites didn't answer. Try again in a minute.";
   const src = document.createElement('span'); src.className = 'src';
-  src.innerHTML = `${l?.text ? `From ${l.src || 'lrclib'}. ` : ''}<a href="https://genius.com/search?q=${encodeURIComponent(artist + ' ' + title.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''))}">Search Genius for this song</a>.`;
+  src.innerHTML = `${l?.text ? `From ${l.src || 'lrclib'}. ` : ''}${l?.en ? `Translated from ${cap(l.lang)} by machine, so it's rough. ` : ''}<a href="https://genius.com/search?q=${encodeURIComponent(artist + ' ' + title.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''))}">Search Genius for this song</a>.`;
   box.appendChild(src);
 }
 

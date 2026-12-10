@@ -46,11 +46,12 @@ const stem = w => w.length > 4 ? w.replace(/(ing|ed|es|s|ly)$/, '') : w;
 const LEX = new Map();
 for (const [theme, words] of Object.entries(THEMES)) for (const w of words.split(' ')) LEX.set(stem(w), theme);
 
+// accents come off (corazón -> corazon) so a word isn't cut in two at them
 export function tokens(text) {
-  return (text || '').toLowerCase()
+  return (text || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '')
     .replace(/\[[^\]]*\]/g, ' ')          // [chorus]
     .replace(/[’']/g, '')
-    .split(/[^a-z]+/)
+    .split(/[^\p{L}]+/u)
     .filter(w => w.length > 2 && !STOP.has(w))
     .map(stem);
 }
@@ -67,14 +68,67 @@ function analyse(text) {
 const unit = m => { const l = Math.hypot(...m.values()) || 1; return new Map([...m].map(([k, v]) => [k, v / l])) };
 const dot = (a, b) => { let s = 0; for (const [k, v] of a) s += v * (b.get(k) || 0); return s };
 
+/* ---------- other languages ---------- */
+
+// the themes and your words are english, so lyrics in another language are
+// translated first (worker/, see translate in net.js). this guesses the
+// language: by script, or for latin script by its most common small words
+const COMMON = {
+  english: 'the you and to it my me is in that of your be for on all this what with',
+  spanish: 'que el los las por para con una pero como mas mi tu yo te esta este eres soy quiero corazon noche nada todo cuando donde porque sin muy',
+  portuguese: 'que nao voce eu meu minha uma com por para mais tudo quando sempre coracao nada so tambem vou estou ele ela isso',
+  french: 'je tu il elle nous vous les des une est pas que qui dans pour avec mon ton mes moi toi suis sur ca plus tout',
+  german: 'ich du und der die das nicht ist ein eine mich dich mir dir wir ihr sie mit auf fur noch nur auch wenn',
+  italian: 'che non il di la le mi ti sono sei per con una come piu io tu cosa amore cuore anche quando ancora',
+  dutch: 'ik je het een niet van dat wat mijn jij wij zijn maar voor met als nog ook naar',
+  polish: 'nie sie jest jak ze to ja ty mnie cie juz tak co mi dla czy jeszcze',
+  turkish: 'bir ve bu ben sen ne gibi icin cok daha degil var yok beni seni',
+  indonesian: 'aku kau kamu yang dan tak tidak di ini itu ku untuk dengan cinta hati akan',
+  swedish: 'jag du och det att som ar en pa inte med mig dig har for kan',
+};
+const COMMON_SETS = Object.entries(COMMON).map(([k, v]) => [k, new Set(v.split(' '))]);
+const SCRIPTS = [[/[\u3040-\u30ff]/g, 'japanese'], [/[\uac00-\ud7af\u1100-\u11ff]/g, 'korean'], [/[\u4e00-\u9fff]/g, 'chinese'],
+  [/[\u0400-\u04ff]/g, 'russian'], [/[\u0600-\u06ff]/g, 'arabic'], [/[\u0900-\u097f]/g, 'hindi'], [/[\u0e00-\u0e7f]/g, 'thai']];
+export function langOf(text) {
+  const t = text || '', letters = (t.match(/\p{L}/gu) || []).length || 1;
+  for (const [re, lang] of SCRIPTS) {
+    if ((t.match(re) || []).length / letters > 0.15) return lang === 'russian' && /[іїєґ]/i.test(t) ? 'ukrainian' : lang;
+  }
+  const words = t.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').split(/[^\p{L}]+/u).filter(Boolean);
+  if (words.length < 20) return 'english';
+  let best = 'english', most = 0;
+  for (const [lang, set] of COMMON_SETS) { const n = words.filter(w => set.has(w)).length / words.length; if (n > most) { most = n; best = lang } }
+  return most < 0.06 ? 'english' : best;
+}
+
+// the english to read a song's lyrics by: the lyrics, their translation, or
+// null when they're in another language and couldn't be translated (then the
+// song is neither helped nor hurt by its lyrics)
+export const readable = l => !l?.text ? null : (!l.lang || l.lang === 'english') ? l.text : (l.en || null);
+
 /* ---------- fetching ---------- */
 
 // lrclib allows a few requests a second, so requests go out one at a time
 // with a gap, back off when refused, and answers are kept in localStorage
 // so a playlist only has to be read once.
 // returns {text} | {instrumental: true} | {none: true} | null (couldn't ask)
-export function makeLyrics(get, store = globalThis.localStorage) {
+export function makeLyrics(get, store = globalThis.localStorage, translate = null) {
   const cache = new Map();
+  // translations, four at a time
+  let running = 0; const waiting = [];
+  const turn = () => running < 4 ? (running++, Promise.resolve()) : new Promise(r => waiting.push(r));
+  const done = () => { const n = waiting.shift(); n ? n() : running-- };
+  const english = async (k, v) => {
+    if (!v?.text) return v;
+    let changed = false;
+    if (!v.lang) { v.lang = langOf(v.text); changed = true }
+    if (v.lang !== 'english' && !v.en && translate) {
+      await turn();
+      try { const en = await translate(v.text.slice(0, 2000), v.lang); if (en) { v.en = en; changed = true } } finally { done() }
+    }
+    if (changed) keep(k, v);
+    return v;
+  };
   let chain = Promise.resolve(), gap = 260;
   const slot = () => { const p = chain.then(() => new Promise(r => setTimeout(r, gap))); chain = p; return p };
   const ask = async url => {
@@ -103,7 +157,7 @@ export function makeLyrics(get, store = globalThis.localStorage) {
     if (!cache.has(k)) {
       const saved = load(k);
       // a saved "none" from before the looser name matching gets one more full try
-      cache.set(k, saved && !(saved.none && saved.v !== 2) ? Promise.resolve(saved) : (async () => {
+      cache.set(k, (saved && !(saved.none && saved.v !== 2) ? Promise.resolve(saved) : (async () => {
         let v = saved?.none ? null : saved;
         if (!v) {
           const d = await ask(LRC + new URLSearchParams({ artist_name: artist, track_name: title }));
@@ -127,7 +181,7 @@ export function makeLyrics(get, store = globalThis.localStorage) {
           v = o ? { text: o.slice(0, 4000), src: 'lyrics.ovh' } : { none: true, v: 2 };
         }
         keep(k, v); return v;
-      })());
+      })()).then(v => english(k, v)));
     }
     return cache.get(k);
   };
@@ -143,7 +197,7 @@ export async function playlistThemes(pl, lyrics, onProgress = () => {}) {
   const sample = Array.from({ length: Math.min(24, named.length) }, (_, i) => named[Math.floor(i * step)]);
   const docs = (await Promise.all(sample.map(async t => {
     const l = await lyrics(t.artists[0], t.title); onProgress(++done / sample.length, t.title, done, sample.length);
-    return l?.text ? analyse(l.text) : null;
+    const r = readable(l); return r ? analyse(r) : null;
   }))).filter(d => d && d.n > 15);
 
   // words that turn up in several songs, weighted by how many

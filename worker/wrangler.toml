@@ -5,7 +5,12 @@ main = "index.js"
 compatibility_date = "2025-06-01"
 
 [vars]
-ALLOWED_ORIGINS = "https://kysariin.github.io,http://localhost:8791,http://localhost:8792"
+# http://tauri.localhost is the desktop app (it only uses /translate)
+ALLOWED_ORIGINS = "https://kysariin.github.io,http://localhost:8791,http://localhost:8792,http://tauri.localhost,tauri://localhost"
+
+# lyrics translation (POST /translate). the free plan allows a few hundred songs a day
+[ai]
+binding = "AI"
 
 # a dig from scratch is a few hundred requests in a few seconds
 [[ratelimits]]

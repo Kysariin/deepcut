@@ -60,6 +60,16 @@ async function previewGet(url) {
   if (!r.ok) throw new Error(t); return t;
 }
 
+// lyrics into english, by the shared cache (worker/index.js). null when there's
+// no cache, or it can't right now (its free daily allowance is used up)
+export async function translate(text, from) {
+  if (!CACHE_URL) return null;
+  try {
+    const r = await fetch(CACHE_URL + 'translate', { method: 'POST', body: JSON.stringify({ text, from }) });
+    return r.ok ? ((await r.json()).text || null) : null;
+  } catch { return null }
+}
+
 // in the preview, localStorage deepcut:viacache = 1 tries the shared cache first
 export const get = mode === 'app' ? url => invoke('http_get', { url }) : mode === 'preview' ? (async (url, o) => (!o?.fresh && CACHE_URL && localStorage.getItem('deepcut:viacache') && await cacheGet(url)) || previewGet(url)) : webGet;
 
