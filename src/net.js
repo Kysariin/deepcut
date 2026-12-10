@@ -28,7 +28,7 @@ function jsonp(url) {
 
 // through the shared cache when there is one. an answer from the service
 // itself (even an error) is final; the cache being unreachable or busy isn't
-const CACHED = new Set(['ws.audioscrobbler.com', 'api.deezer.com', 'api.reccobeats.com', 'lrclib.net', 'api.lyrics.ovh']);
+const CACHED = new Set(['ws.audioscrobbler.com', 'api.deezer.com', 'api.reccobeats.com', 'lrclib.net', 'api.lyrics.ovh', 'music.apple.com']);
 async function cacheGet(url) {
   if (!CACHED.has(new URL(url).host)) return undefined;
   let r; try { r = await fetch(CACHE_URL + '?url=' + encodeURIComponent(url)) } catch { return undefined }

@@ -14,6 +14,7 @@ const TTL = { // seconds an answer is kept
   'api.reccobeats.com': 90 * 86400,
   'lrclib.net': 30 * 86400,
   'api.lyrics.ovh': 30 * 86400,
+  'music.apple.com': 86400, // playlists change, so a day
 };
 
 const cors = (origin, env) => {
@@ -64,7 +65,9 @@ export default {
     let res;
     try { res = await fetch(real, { headers: { 'User-Agent': 'deepcut (playlist tool)' } }) }
     catch { return reply(502, '{"error":"upstream didn\'t answer"}', c) }
-    const text = await res.text();
+    let text = await res.text();
+    // an apple music page is ~400kb of html around the json deepcut reads: keep just the json
+    if (u.hostname === 'music.apple.com') text = text.match(/<script type="application\/json" id="serialized-server-data">([\s\S]*?)<\/script>/)?.[1] || '';
     // a "none found" (404) from the lyrics sites is an answer too
     const fine = res.ok || (res.status === 404 && (u.hostname === 'api.lyrics.ovh' || u.hostname === 'lrclib.net'));
     if (fine && keepable(u.hostname, text)) {

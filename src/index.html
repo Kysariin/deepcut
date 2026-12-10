@@ -325,7 +325,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
       <button type="button" id="modePl" aria-pressed="true">from a playlist</button>
       <button type="button" id="modeVibe" aria-pressed="false">from genres &amp; vibes</button>
     </div>
-    <label class="field" id="plField"><span>Spotify or Deezer playlist link</span>
+    <label class="field" id="plField"><span>Spotify, Apple Music or Deezer playlist link</span>
       <input id="plLink" spellcheck="false" placeholder="https://open.spotify.com/playlist/…"></label>
     <div id="vibeFields" hidden>
       <label class="field"><span>Genres or vibes <small>separate with commas</small></span>
@@ -424,7 +424,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt>Last.fm key</dt><dd><span id="keystate"></span> <button id="rekey">change</button></dd>
         <dt>Saved answers</dt><dd>Answers from Last.fm, Deezer and ReccoBeats are kept for a few weeks so repeat digs are quick. <button id="clearcache">clear them</button></dd>
         <dt>Recent list</dt><dd><button id="clearrecent">clear it</button></dd>
-        <dt>Sources</dt><dd>Track lists from Spotify and Deezer, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib and lyrics.ovh, key and tempo from ReccoBeats.</dd>
+        <dt>Sources</dt><dd>Track lists from Spotify, Apple Music and Deezer, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib and lyrics.ovh, key and tempo from ReccoBeats.</dd>
       </dl>
     </section>
     <div class="empty" id="hello">
@@ -552,7 +552,7 @@ function addSong(artist = '', title = '') {
 $('#addsong').onclick = () => addSong().querySelector('.sa').focus();
 
 // a link pasted into the genres box, or words typed into the link box, switch over by themselves
-$('#vibes').addEventListener('input', () => { const v = $('#vibes').value; if (/spotify|deezer/.test(parseSource(v)?.kind)) { $('#plLink').value = v.trim(); $('#vibes').value = ''; setMode('pl'); $('#plLink').focus() } });
+$('#vibes').addEventListener('input', () => { const v = $('#vibes').value; if (/spotify|deezer|apple/.test(parseSource(v)?.kind)) { $('#plLink').value = v.trim(); $('#vibes').value = ''; setMode('pl'); $('#plLink').focus() } });
 
 const readStart = () => ({
   mode: startMode, link: $('#plLink').value.trim(), vibes: $('#vibes').value.trim(), lyr: $('#lyrWords').value.trim(),
@@ -595,7 +595,7 @@ $('#form').onsubmit = async e => {
   e.preventDefault(); if (digging) return;
   if (!hasKey) { showKey(true); return }
   const st = readStart(), src = sourceOf(st);
-  if (!src) { status(st.mode === 'pl' ? (st.link ? "That doesn't look like a Spotify or Deezer playlist link." : 'Paste a playlist link first.') : 'Type a genre or a vibe, or add a song.', true); return }
+  if (!src) { status(st.mode === 'pl' ? (st.link ? "That doesn't look like a Spotify, Apple Music or Deezer playlist link." : 'Paste a playlist link first.') : 'Type a genre or a vibe, or add a song.', true); return }
   digging = true; $('#dig').disabled = true; prog(0.02); status('Reading the playlist.');
   try {
     // on the web spotify's own api reads the playlist (yours only); the app and preview read the public page
@@ -1389,7 +1389,7 @@ audio.addEventListener('play', () => { if (playing) { playing.classList.add('on'
 try {
   const st = JSON.parse(localStorage.getItem('deepcut:start') || 'null');
   const old = localStorage.getItem('deepcut:last');
-  fillStart(st || (old && /spotify|deezer/.test(parseSource(old)?.kind) ? { mode: 'pl', link: old } : { mode: 'pl' }));
+  fillStart(st || (old && /spotify|deezer|apple/.test(parseSource(old)?.kind) ? { mode: 'pl', link: old } : { mode: 'pl' }));
 } catch { fillStart({ mode: 'pl' }) }
 /* ---------- playlist analysis ---------- */
 // the playlist tab: what's on it. runs once per playlist, the first time the
@@ -1420,7 +1420,7 @@ async function analyzeFromStart() {
   if (digging) return;
   if (!hasKey) { showKey(true); return }
   const st = { ...readStart(), mode: 'pl' }, src = sourceOf(st);
-  if (!src) { status(st.link ? "That doesn't look like a Spotify or Deezer playlist link." : 'Paste a playlist link first.', true); return }
+  if (!src) { status(st.link ? "That doesn't look like a Spotify, Apple Music or Deezer playlist link." : 'Paste a playlist link first.', true); return }
   prog(0.05); status('Reading the playlist.');
   try {
     const pl = src.kind === 'spotify' && mode === 'web' ? await spotify.loadSpotify(src) : await loadPlaylist(src, get);

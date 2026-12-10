@@ -51,6 +51,8 @@ export function parseSource(input) {
   const s = (input || '').trim();
   const m = s.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?(?:embed\/)?|spotify:)(playlist|album)[\/:]([A-Za-z0-9]{10,})/);
   if (m) return { kind: 'spotify', type: m[1], id: m[2] };
+  const am = s.match(/music\.apple\.com\/(?:([a-z]{2})\/)?(playlist|album)\/([^/?#\s]+)\/((?:pl\.)?[A-Za-z0-9.-]+)/);
+  if (am) return { kind: 'apple', type: am[2], id: am[4], url: `https://music.apple.com/${am[1] || 'us'}/${am[2]}/${am[3]}/${am[4]}` };
   const d = s.match(/deezer\.com\/(?:[a-z]{2}\/)?(playlist|album)\/(\d+)/);
   if (d) return { kind: 'deezer', type: d[1], id: d[2] };
   const tracks = [], words = [];
@@ -173,9 +175,31 @@ async function fromWords(src, get) {
   return { id: 'words:' + hash(src.words.join(',') + '|' + src.tracks.map(t => t.artists[0] + t.title).join('|')), name, owner: '', cover: '', tracks, tags, loose, read: read.filter(r => tags.includes(r.word)), fromWords: true };
 }
 
+// an apple music playlist or album, from its public page: the page carries
+// its contents as json (the shared cache sends just that json). only about the
+// first 100 songs are on the page, which is plenty to dig from
+function fromApple(src, page) {
+  const raw = page.trimStart().startsWith('<') ? page.match(/<script type="application\/json" id="serialized-server-data">([\s\S]*?)<\/script>/)?.[1] : page;
+  let p; try { p = JSON.parse(raw)?.data?.[0]?.data } catch { }
+  if (!p) throw new Error("couldn't read that Apple Music page");
+  const head = p.sections?.find(x => /header/i.test(x.id))?.items?.[0];
+  const items = (p.sections || []).filter(x => x.itemKind === 'trackLockup').flatMap(x => x.items || []);
+  if (!items.length) throw new Error('that Apple Music playlist looks empty (or private)');
+  const art = head?.artwork?.dictionary?.url || '';
+  return {
+    id: `apple-${src.type}:${src.id}`, name: head?.title || 'untitled', owner: (head?.subtitleLinks || []).map(x => x.title).join(', '),
+    cover: art.replace('{w}', '300').replace('{h}', '300').replace('{c}', 'bb').replace('{f}', 'jpg'),
+    tracks: items.filter(t => t.title).map(t => {
+      const named = (t.subtitleLinks || []).map(x => x.title).filter(Boolean);
+      return { title: t.title, artists: named.length ? named : (t.artistName || '').split(/\s*(?:,|&)\s*/).filter(Boolean) };
+    }).filter(t => t.artists.length),
+  };
+}
+
 export async function loadPlaylist(src, get) {
   if (src.kind === 'words') return fromWords(src, get);
   if (src.kind === 'text') return { name: 'pasted list', owner: '', cover: '', tracks: src.tracks, id: 'text:' + hash(src.tracks.map(t => t.artists[0] + t.title).join('|')) };
+  if (src.kind === 'apple') return fromApple(src, await get(src.url));
   if (src.kind === 'deezer') {
     const d = JSON.parse(await get(`https://api.deezer.com/${src.type}/${src.id}`));
     if (d.error || !d.tracks?.data?.length) throw new Error('that deezer playlist looks empty (or private)');
