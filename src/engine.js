@@ -64,19 +64,104 @@ export function parseSource(input) {
   return null;
 }
 
-// genres and vibes become a starting list: each one's top songs on last.fm,
-// taken in turns. fewer of them when you gave songs too, so yours lead.
-// words last.fm doesn't know as tags come back as `loose`, for the lyrics filter
+// plain-language vibes, as genres and moods last.fm knows well. a word here is
+// read as these (and as itself too, if plenty of people tag with it)
+const VIBES = (() => {
+  const m = new Map(), def = (words, tags) => words.forEach(w => m.set(w, tags));
+  def(['airport', 'airports', 'travel', 'traveling', 'travelling', 'flight', 'plane', 'train ride', 'layover'], ['ambient', 'chillout', 'downtempo', 'lounge']);
+  def(['work out', 'workout', 'working out', 'gym', 'lifting', 'weightlifting', 'running', 'run', 'cardio', 'exercise', 'training', 'pump up', 'hype'], ['energetic', 'edm', 'hip hop', 'upbeat']);
+  def(['gay club', 'gay bar', 'queer club', 'clubbing', 'dancefloor', 'dance floor', 'ballroom', 'drag', 'drag race', 'vogue', 'pride', 'gay anthems'], ['house', 'disco', 'diva', 'dance pop']);
+  def(['sapphic', 'wlw', 'gay girl', 'gay girls', 'lesbians'], ['lesbian', 'queer']);
+  def(['mlm', 'gay boy', 'gay boys', 'lgbt', 'lgbtq', 'lgbtq+'], ['queer', 'gay']);
+  def(['late night drive', 'night drive', 'midnight drive', 'driving at night', 'night driving'], ['synthwave', 'chillwave', 'dream pop', 'night']);
+  def(['road trip', 'roadtrip', 'drive', 'driving', 'car'], ['driving', 'feel good', 'indie rock']);
+  def(['study', 'studying', 'focus', 'homework', 'reading', 'work', 'working', 'coding', 'concentration'], ['lo-fi', 'instrumental', 'ambient', 'chillout']);
+  def(['cooking', 'dinner', 'dinner party', 'kitchen', 'brunch'], ['soul', 'jazz', 'bossa nova', 'feel good']);
+  def(['coffee shop', 'cafe', 'café', 'coffee', 'morning coffee', 'sunday morning'], ['acoustic', 'indie folk', 'jazz', 'chill']);
+  def(['sleep', 'sleeping', 'bedtime', 'falling asleep'], ['sleep', 'ambient', 'chillout']);
+  def(['pregame', 'pre game', 'pregaming', 'house party', 'party'], ['party', 'dance pop', 'hip hop']);
+  def(['beach', 'vacation', 'holiday', 'pool party', 'pool'], ['tropical', 'summer', 'beach']);
+  def(['breakup', 'break up', 'heartbreak', 'heartbroken', 'crying', 'cry'], ['heartbreak', 'sad', 'breakup']);
+  def(['main character', 'romanticizing life', 'romanticising life'], ['indie pop', 'feel good', 'dream pop']);
+  def(['villain era', 'rage', 'angry'], ['angry', 'rage', 'trap']);
+  return m;
+})();
+const vibeKey = w => w.toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').replace(/^(songs|music) (for|to) /, '').replace(/ (songs|music|vibes?)$/, '').trim();
+
+// how many people tag with a word on last.fm. a word few people use (airport:
+// 77, gay club: 54) brings back whatever those few tagged, not a sound
+const reachOf = async (get, tag) => { try { return +JSON.parse(await get(LFM + new URLSearchParams({ method: 'tag.getinfo', tag })))?.tag?.reach || 0 } catch { return null } };
+const TRUST = 1000;
+
+// a thin word that isn't in VIBES: what the artists people tagged with it
+// mostly sound like (tags at least two of them share)
+async function inferVibe(get, word, tracks) {
+  const artists = [...new Set(tracks.map(t => t.artist?.name).filter(Boolean))].slice(0, 8);
+  if (artists.length < 3) return [];
+  const sum = new Map(), n = new Map();
+  await Promise.all(artists.map(async a => {
+    try {
+      const d = JSON.parse(await get(LFM + new URLSearchParams({ method: 'artist.gettoptags', artist: a })));
+      for (const t of arr(d?.toptags?.tag).slice(0, 8)) {
+        const k = norm(t.name); if (!goodTag(k) || k === norm(word) || !(+t.count > 0)) continue;
+        sum.set(k, (sum.get(k) || 0) + +t.count); n.set(k, (n.get(k) || 0) + 1);
+      }
+    } catch { }
+  }));
+  return [...sum].filter(([k]) => n.get(k) >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+}
+
+// a phrase last.fm has nothing for ("video game boss fight"): the longest
+// piece of it that it does know well ("video game"), or one of ours, or else
+// its words that are well known tags on their own
+// words that are well-used tags but don't say anything about a sound alone
+const PLAIN = new Set(['girl', 'girls', 'boy', 'boys', 'the', 'a', 'and', 'of', 'for', 'to', 'in', 'my', 'songs', 'music', 'vibe', 'vibes', 'song', 'time', 'day', 'life', 'man', 'woman', 'love']);
+async function subPhrase(get, w) {
+  const ws = vibeKey(w).split(' ');
+  for (let n = ws.length - 1; n >= 1; n--) {
+    const parts = Array.from({ length: ws.length - n + 1 }, (_, i) => ws.slice(i, i + n).join(' '));
+    for (const p of parts) if (VIBES.has(p)) return VIBES.get(p);
+    const rs = await Promise.all(parts.map(p => reachOf(get, p)));
+    // single words: every one it knows well ("sad girl autumn" as sad, autumn)
+    if (n === 1) return parts.filter((p, i) => !PLAIN.has(p) && (rs[i] || 0) >= TRUST * 1.5).slice(0, 3);
+    const best = rs.reduce((b, r, i) => (r || 0) > (rs[b] || 0) ? i : b, 0);
+    if ((rs[best] || 0) >= TRUST) return [parts[best]];
+  }
+  return [];
+}
+
+// genres and vibes become a starting list: each word's top songs on last.fm,
+// taken in turns. a word few people tag with is read as genres and moods
+// instead (`read` says how). fewer songs when you gave songs too, so yours lead.
+// words last.fm doesn't know at all come back as `loose`
 async function fromWords(src, get) {
   const per = src.tracks.length ? 8 : 25;
   // null: last.fm didn't answer (asked twice), which isn't the same as not knowing the word
-  const lists = await Promise.all(src.words.map(async w => {
+  const top = async (tag, limit = per) => {
     for (let tries = 0; tries < 2; tries++) {
-      try { const d = JSON.parse(await get(LFM + new URLSearchParams({ method: 'tag.gettoptracks', tag: w, limit: String(per) }))); if (!d?.error) return arr(d?.tracks?.track) }
+      try { const d = JSON.parse(await get(LFM + new URLSearchParams({ method: 'tag.gettoptracks', tag, limit: String(limit) }))); if (!d?.error) return arr(d?.tracks?.track) }
       catch { }
       await new Promise(r => setTimeout(r, 600));
     }
     return null;
+  };
+  const read = [];
+  const lists = await Promise.all(src.words.map(async w => {
+    const dict = VIBES.get(vibeKey(w));
+    const [own, reach] = await Promise.all([top(w), reachOf(get, w)]);
+    // well tagged and not one of ours: the word itself (reach unknown counts as fine)
+    if (!dict && (reach == null || reach >= TRUST || own == null)) return own;
+    let as = dict || (own?.length >= 5 ? await inferVibe(get, w, own) : await subPhrase(get, w));
+    if (!as.length) return own;
+    const mine = reach != null && reach >= TRUST && own?.length >= 5;
+    read.push({ word: w, as });
+    // the word's own songs (if it's well tagged) and each reading's, in turns
+    const ls = (await Promise.all(as.map(t => top(t, Math.ceil(per * 1.5))))).filter(l => l?.length >= 5);
+    if (mine) ls.unshift(own);
+    if (!ls.length) return own;
+    const out = [], seen = new Set();
+    for (let i = 0; out.length < per && i < 60; i++) for (const l of ls) { const t = l[i]; if (t && !seen.has(t.url || t.name)) { seen.add(t.url || t.name); out.push(t) } }
+    return out.slice(0, per);
   }));
   const tags = src.words.filter((w, i) => lists[i]?.length >= 5), loose = src.words.filter((w, i) => lists[i] && lists[i].length < 5);
   const seen = new Set(), tracks = [];
@@ -85,7 +170,7 @@ async function fromWords(src, get) {
   for (let i = 0; i < per; i++) lists.forEach(l => { if (l?.length >= 5 && l[i]) add({ title: l[i].name, artists: [l[i].artist?.name].filter(Boolean) }) });
   if (!tracks.length) throw new Error(`Last.fm doesn't know ${src.words.join(', ')} as a genre or vibe. Try another word, or add a song or two as artist – title.`);
   const name = [...(tags.length ? tags : src.words)].join(', ') + (src.tracks.length ? ` + ${src.tracks.length} song${src.tracks.length > 1 ? 's' : ''}` : '');
-  return { id: 'words:' + hash(src.words.join(',') + '|' + src.tracks.map(t => t.artists[0] + t.title).join('|')), name, owner: '', cover: '', tracks, tags, loose, fromWords: true };
+  return { id: 'words:' + hash(src.words.join(',') + '|' + src.tracks.map(t => t.artists[0] + t.title).join('|')), name, owner: '', cover: '', tracks, tags, loose, read: read.filter(r => tags.includes(r.word)), fromWords: true };
 }
 
 export async function loadPlaylist(src, get) {

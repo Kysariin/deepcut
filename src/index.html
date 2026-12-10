@@ -623,7 +623,10 @@ function paintSummary() {
   const sides = model?.sides || [];
   const sound = sides.length > 1 ? sides.map(sideText).join(' · ') : model ? [...model.profile.keys()].slice(0, 3).join(', ') : '';
   const p = lyrProfile, ok = p && p.count >= 4 && p.top.length;
-  $('#plsum').textContent = (sound ? sound + '.' : '') + (ok ? ` lyrics about ${p.top.slice(0, 3).join(', ')}.` : '');
+  // vibes last.fm knows too little about, and the genres they were read as
+  const read = (model?.playlist || shownPl)?.read || [];
+  const readText = read.map(r => `“${r.word}” as ${r.as.join(', ')}`).join('; ');
+  $('#plsum').textContent = (readText ? `Read ${readText}. ` : '') + (sound ? sound + '.' : '') + (ok ? ` lyrics about ${p.top.slice(0, 3).join(', ')}.` : '');
 }
 // the link field holds the top of the screen only until a playlist loads; "new playlist" brings it back
 $('#form').addEventListener('keydown', e => { if (e.key === 'Escape' && model) go('picks') });
