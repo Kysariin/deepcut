@@ -89,7 +89,7 @@ async function sp(path, opts = {}) {
 /* ---------- reading ---------- */
 
 const trackOf = x => x?.item || x?.track || x;
-const fromTrack = t => ({ title: t.name, artists: (t.artists || []).map(a => a.name), uri: t.uri, isrc: t.external_ids?.isrc || '' });
+const fromTrack = t => ({ title: t.name, artists: (t.artists || []).map(a => a.name), uri: t.uri, isrc: t.external_ids?.isrc || '', year: +(t.album?.release_date || '').slice(0, 4) || null });
 
 // a playlist you own or collaborate on, or an album
 export async function loadSpotify(src) {

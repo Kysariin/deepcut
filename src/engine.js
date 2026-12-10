@@ -184,7 +184,7 @@ export async function loadPlaylist(src, get) {
     return {
       id: `deezer-${src.type}:${src.id}`, name: d.title || 'untitled', owner: d.creator?.name || d.artist?.name || '',
       cover: d.picture_medium || d.cover_medium || '',
-      tracks: tracks.map(t => ({ title: t.title, artists: [t.artist?.name].filter(Boolean), isrc: t.isrc || '' })),
+      tracks: tracks.map(t => ({ title: t.title, artists: [t.artist?.name].filter(Boolean), isrc: t.isrc || '', dzId: t.id || null })),
     };
   }
   // the embed page carries the whole track list as json, no login needed
@@ -327,18 +327,7 @@ export async function gather(pl, client, onProgress = () => {}) {
       tick(s.name);
     }));
   }
-  for (const [key, s] of tagSeedList) {
-    jobs.push(lfm('artist.gettoptags', { artist: s.name }).then(d => {
-      const v = new Map();
-      for (const t of arr(d?.toptags?.tag).slice(0, 15)) {
-        const n = norm(t.name); if (!goodTag(n) || !(+t.count > 0)) continue;
-        v.set(n, +t.count / 100);
-        tagProfile.set(n, (tagProfile.get(n) || 0) + +t.count / 100 * s.w);
-      }
-      if (v.size) artistTags.set(key, v);
-      tick(s.name);
-    }));
-  }
+  jobs.push(...tagJobs(lfm, tagSeedList, artistTags, tagProfile, tick));
   for (const t of seedTracks) {
     jobs.push(lfm('track.getsimilar', { artist: t.artists[0], track: t.title, limit: '30' }).then(d => {
       for (const x of arr(d?.similartracks?.track)) {
@@ -378,6 +367,43 @@ export async function gather(pl, client, onProgress = () => {}) {
 
   const profile = unitTop(tagProfile);
   return { playlist: pl, seeds, have, cands: pre, profile, sides };
+}
+
+// each artist's top tags (into artistTags) and the playlist's overall sound
+// (into tagProfile, weighted by how much of the playlist the artist is)
+function tagJobs(lfm, list, artistTags, tagProfile, tick = () => { }) {
+  return list.map(([key, s]) => lfm('artist.gettoptags', { artist: s.name }).then(d => {
+    const v = new Map();
+    for (const t of arr(d?.toptags?.tag).slice(0, 15)) {
+      const n = norm(t.name); if (!goodTag(n) || !(+t.count > 0)) continue;
+      v.set(n, +t.count / 100);
+      tagProfile.set(n, (tagProfile.get(n) || 0) + +t.count / 100 * s.w);
+    }
+    if (v.size) artistTags.set(key, v);
+    tick(s.name);
+  }));
+}
+
+// the playlist's artists weighted by how much of it they are (a featured
+// artist counts half), heaviest first
+function seedsOf(pl) {
+  const seeds = new Map();
+  for (const t of pl.tracks) t.artists.forEach((a, i) => {
+    const k = artistKey(a); if (!k) return;
+    const s = seeds.get(k) || { name: a, w: 0 };
+    s.w += i === 0 ? 1 : 0.5; seeds.set(k, s);
+  });
+  return seeds;
+}
+
+// just the playlist's sound and its sides, for the analysis (no digging)
+export async function sidesOf(pl, client) {
+  const seeds = seedsOf(pl), artistTags = new Map(), tagProfile = new Map();
+  const byWeight = [...seeds.entries()].sort((a, b) => b[1].w - a[1].w);
+  const rest = byWeight.slice(16), n = Math.min(64, rest.length), step = rest.length / (n || 1);
+  const list = [...byWeight.slice(0, 16), ...Array.from({ length: n }, (_, i) => rest[Math.floor(i * step)])];
+  await Promise.all(tagJobs(client.lfm, list, artistTags, tagProfile));
+  return { sides: pl.fromWords ? [] : findSides(artistTags, seeds), profile: unitTop(tagProfile) };
 }
 
 // a tag profile cut to its top 40, at unit length

@@ -185,6 +185,18 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .details dt{color:var(--muted)}
 .details dd{margin:0;color:var(--body)}
 .details dd.moss{color:var(--moss)}
+/* the analysis: rows of label, bar, count */
+.anhead{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:14px 6px 0;font-size:14px;color:var(--muted)}
+.bars{list-style:none;margin:0 0 6px;padding:0;display:grid;grid-template-columns:minmax(90px,max-content) minmax(80px,240px) max-content;gap:3px 12px;align-items:center}
+.bars li{display:contents}
+.bars .meter{height:6px;background:var(--soft)}
+.bars .meter i{display:block;height:100%;background:var(--deep)}
+.bars .n{font:400 13px var(--mono);color:var(--muted)}
+.sub{color:var(--muted);font-size:13px}
+.hist{display:inline-flex;align-items:flex-end;gap:2px;height:18px;vertical-align:-3px;margin:0 10px 0 2px}
+.hist i{width:5px;background:var(--deep);min-height:1px}
+.moodrow{margin:0 0 8px}
+.moodrow b{font-weight:400;color:var(--ink)}
 .keyed{list-style:none;margin:0;padding:0;columns:2 260px;column-gap:24px}
 .keyed li{break-inside:avoid;overflow-wrap:anywhere}
 .keyed .km{font:400 13px var(--mono);color:var(--muted);margin-right:8px}
@@ -324,7 +336,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
     </div>
     <label class="field"><span>Lyrics that mention <small>optional, separate with commas</small></span>
       <input id="lyrWords" spellcheck="false" placeholder="neon, rain, machines"></label>
-    <div class="startgo"><button class="go" id="dig" type="submit">find songs</button><span class="hint" id="startHint"></span></div>
+    <div class="startgo"><button class="go" id="dig" type="submit">find songs</button><button type="button" class="link" id="anBtn">or just analyze it</button><span class="hint" id="startHint"></span></div>
   </form>
   <div class="progress" id="prog"><i></i></div>
   <div id="status" role="status"></div>
@@ -380,17 +392,25 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <p class="keptmsg" id="keptmsg" hidden></p>
         <div id="keptRows"></div>
       </div>
-      <dl class="details" id="detailsView" hidden>
+      <div id="detailsView" hidden>
+      <div class="anhead"><span id="anState"></span><button class="go" id="anDig" hidden>find songs for it</button></div>
+      <dl class="details">
+        <dt>Sides</dt><dd id="aSides">–</dd>
+        <dt>How it feels</dt><dd id="aMood">–</dd>
+        <dt>When it's from</dt><dd id="aYears">–</dd>
+        <dt>How known</dt><dd id="aKnown">–</dd>
+        <dt>Most on it</dt><dd id="aArtists">–</dd>
         <dt>Sounds like</dt><dd id="dTags"></dd>
-        <dt>Lyrics are about</dt><dd class="moss" id="dThemes"></dd>
-        <dt>Words that recur</dt><dd id="dWords"></dd>
-        <dt>Lyrics found</dt><dd id="dCov"></dd>
-        <dt class="kb">Keys</dt><dd class="kb" id="dKeys">–</dd>
-        <dt class="kb">Tempo</dt><dd class="kb" id="dTempo">–</dd>
-        <dt class="kb">Your songs by key</dt><dd class="kb"><ol class="keyed" id="dSongs"></ol></dd>
-        <dt>Picks right now</dt><dd id="dTypical"></dd>
+        <dt class="ly">Lyrics are about</dt><dd class="moss ly" id="dThemes"></dd>
+        <dt class="ly">Words that recur</dt><dd class="ly" id="dWords"></dd>
+        <dt class="ly">Lyrics found</dt><dd class="ly" id="dCov"></dd>
+        <dt>Keys</dt><dd id="dKeys">–</dd>
+        <dt>Tempo</dt><dd id="dTempo">–</dd>
+        <dt>Songs by key</dt><dd><ol class="keyed" id="dSongs"></ol></dd>
+        <dt class="dug">Picks right now</dt><dd class="dug" id="dTypical"></dd>
         <dt id="dOwnArtists">Artists on your playlist</dt><dd><label class="check"><input type="checkbox" id="newonly" checked> leave them out of the picks</label></dd>
       </dl>
+      </div>
     </div>
     <section class="page" id="recentView" hidden>
       <h2>recent</h2>
@@ -430,6 +450,7 @@ import { features, featureBatcher, mixes, keysMix, tempoMix, label, distance } f
 const $ = s => document.querySelector(s);
 import { get, api, mode } from './net.js';
 import { cacheClear } from './cache.js';
+import { analyze, moodOf, yearsOf, knownOf } from './analyze.js';
 import * as spotify from './spotify.js';
 // this page is also where spotify's login window lands; that copy just hands the code back
 if (spotify.handleRedirect()) await new Promise(() => { });
@@ -513,11 +534,12 @@ let startMode = 'pl';
 function setMode(m) {
   startMode = m;
   $('#modePl').setAttribute('aria-pressed', m === 'pl'); $('#modeVibe').setAttribute('aria-pressed', m === 'vibe');
-  $('#plField').hidden = m !== 'pl'; $('#vibeFields').hidden = m !== 'vibe';
+  $('#plField').hidden = m !== 'pl'; $('#vibeFields').hidden = m !== 'vibe'; $('#anBtn').hidden = m !== 'pl';
   $('#startHint').textContent = m === 'pl' ? 'Finds songs that fit the playlist.' : 'Starts from the top songs for each genre or vibe, then digs from there.';
   if (!$('#songs').children.length) addSong();
 }
 $('#modePl').onclick = () => { setMode('pl'); $('#plLink').focus() };
+$('#anBtn').onclick = () => analyzeFromStart().catch(oops);
 $('#modeVibe').onclick = () => { setMode('vibe'); $('#vibes').focus() };
 
 function addSong(artist = '', title = '') {
@@ -660,13 +682,16 @@ function paintKeys() {
   $('#dTempo').textContent = b.length ? `Mostly ${b[b.length >> 2]}–${b[(b.length * 3) >> 2]} BPM, middle ${b[b.length >> 1]}.` : '–';
 }
 let fb = null; const featureOf = id => (fb ??= featureBatcher(client))(id);
+// deezer's full song (isrc, release date, bpm), once each
+const dzTracks = new Map();
+const dzTrack = (id, low) => { if (!dzTracks.has(id)) dzTracks.set(id, client.dz('track/' + id, {}, low).catch(() => null)); return dzTracks.get(id) };
 const feats = new Map(); // "artist\0title" -> promise of {cam, bpm, spotify}
 function featFor(artist, title, low) {
   const k = artist + '\0' + title;
   if (!feats.has(k)) feats.set(k, (async () => {
     const info = await lookup(artist, title, low);
     if (!info?.deezerId) return null;
-    const t = await client.dz('track/' + info.deezerId, {}, low);
+    const t = await dzTrack(info.deezerId, low);
     const f = t?.isrc ? await featureOf(t.isrc) : null;
     return f || (t?.bpm > 0 ? { bpm: Math.round(t.bpm) } : null);
   })().catch(() => null));
@@ -851,7 +876,9 @@ const names = (xs, more, unit) => {
 // up to three lines: who it's close to, what the lyrics have in common, and how it mixes
 function sentence(r) {
   const c = r.c, w = r.why, lines = [];
-  lines.push(`${fmt(r.listeners)} listeners. ` + (w.top?.length ? `Similar to ${names(w.top, w.more, 'artists')}.` : `Similar to the artists ${onPl()}.`));
+  // its genre (its top last.fm tag) and year, when they're known
+  const gy = [c.tags?.[0], c.yearOf === c.pick?.title && c.year].filter(Boolean).join(', ');
+  lines.push((gy ? `${esc(gy[0].toUpperCase() + gy.slice(1))}. ` : '') + `${fmt(r.listeners)} listeners. ` + (w.top?.length ? `Similar to ${names(w.top, w.more, 'artists')}.` : `Similar to the artists ${onPl()}.`));
   const L = lyricsOn() && c.lyr && c.lyr.title === c.pick?.title ? c.lyr.match : null;
   const lyr = [];
   if (terms.length) { const h = hitsOf(c); if (h?.length) lyr.push(`Mentions ${h.map(x => `<em>${esc(x)}</em>`).join(', ')}.`); else if (h) lyr.push(c.lyr.instrumental ? 'Instrumental.' : c.lyr.text ? 'Mentions none of your words.' : 'No lyrics found to check.') }
@@ -902,7 +929,10 @@ async function fill(r, el) {
   c.pick = c.pick || pick; t.classList.remove('pending'); t.textContent = pick.title;
   el.refresh = () => { if (el.isConnected) el.querySelector('.why').innerHTML = sentence(r) };
   themeFor(c).then(el.refresh);
-  wireLinks(el, await lookup(c.name, pick.title));
+  const info = await lookup(c.name, pick.title);
+  wireLinks(el, info);
+  // the year this version came out, from deezer
+  if (info?.deezerId && c.yearOf !== pick.title) dzTrack(info.deezerId, true).then(t => { const y = +(t?.release_date || '').slice(0, 4); if (y > 1900) { c.year = y; c.yearOf = pick.title; el.refresh() } });
   if (!keysOn()) return;
   const f = await featFor(c.name, pick.title);
   if (f) { c.feat = { title: pick.title, ...f }; el.refresh(); if (f.spotify && el.isConnected) el.querySelector('.sp').href = f.spotify }
@@ -1050,7 +1080,7 @@ for (const b of document.querySelectorAll('.sorts .tab')) b.onclick = () => setS
 let view = 'new';
 const ON_PL = ['picks', 'kept', 'playlist'];
 function go(v) {
-  if (ON_PL.includes(v) && !model && !digging) v = 'new';
+  if (ON_PL.includes(v) && !model && !digging && !(v === 'playlist' && shownPl)) v = 'new';
   const moved = v !== view; view = v;
   $('#form').hidden = v !== 'new'; $('#hello').hidden = v !== 'new'; $('#needkey').hidden = true;
   $('#loaded').hidden = !ON_PL.includes(v);
@@ -1059,6 +1089,7 @@ function go(v) {
   if (v === 'kept') renderKept();
   if (v === 'recent') renderRecent();
   if (v === 'settings') paintSettings();
+  if (v === 'playlist' && shownPl) runAnalysis(shownPl);
   // no focus on touch screens: it'd throw the keyboard up over the page
   if (v === 'new') { paintHelloRecent(); if (!matchMedia('(pointer:coarse)').matches) (startMode === 'pl' ? $('#plLink') : $('#vibes')).focus() }
   if (moved) scroller().scrollTop = 0;
@@ -1068,7 +1099,7 @@ function go(v) {
 function keptTab() {
   const has = !!model || digging;
   for (const b of document.querySelectorAll('[data-go]')) {
-    if (ON_PL.includes(b.dataset.go)) b.disabled = !has;
+    if (ON_PL.includes(b.dataset.go)) b.disabled = !has && !(b.dataset.go === 'playlist' && shownPl);
     b.toggleAttribute('aria-current', false); if (b.dataset.go === view) b.setAttribute('aria-current', 'page');
   }
   $('#keptN').hidden = !keep.size; $('#keptN').textContent = keep.size;
@@ -1360,6 +1391,84 @@ try {
   const old = localStorage.getItem('deepcut:last');
   fillStart(st || (old && /spotify|deezer/.test(parseSource(old)?.kind) ? { mode: 'pl', link: old } : { mode: 'pl' }));
 } catch { fillStart({ mode: 'pl' }) }
+/* ---------- playlist analysis ---------- */
+// the playlist tab: what's on it. runs once per playlist, the first time the
+// tab is opened (or straight away from "or just analyze it")
+let analysis = null; // { id, a }
+async function runAnalysis(pl) {
+  paintAnHead();
+  if (analysis?.id === pl.id) return;
+  const me = analysis = { id: pl.id, a: null, running: true };
+  for (const id of ['#aSides', '#aMood', '#aYears', '#aKnown', '#aArtists']) $(id).textContent = 'Looking…';
+  paintAnHead();
+  me.a = await analyze(pl, client, (a, part) => { if (analysis === me) { me.a = a; paintAnalysis(a, part) } }).catch(() => null);
+  me.running = false;
+  if (analysis === me && me.a) paintAnalysis(me.a);
+}
+function paintAnHead() {
+  const a = analysis?.a, n = shownPl?.tracks.length || 0;
+  // lyric rows only with lyrics on, pick rows only once there are picks
+  for (const el of document.querySelectorAll('#detailsView .ly')) el.hidden = !$('#lyrOn').checked;
+  for (const el of document.querySelectorAll('#detailsView .dug')) el.hidden = model?.playlist.id !== shownPl?.id;
+  $('#anState').textContent = !analysis ? '' : analysis.running ? `Looking up all ${n} songs${a ? `, ${a.done} so far` : ''}.` : `${n} songs.`;
+  // straight from the start screen, nothing's been dug yet
+  $('#anDig').hidden = !shownPl || model?.playlist.id === shownPl.id || digging;
+}
+let anStart = null; // the start form as it was for "or just analyze it"
+$('#anDig').onclick = () => { if (anStart) { fillStart(anStart); $('#form').requestSubmit() } };
+async function analyzeFromStart() {
+  if (digging) return;
+  if (!hasKey) { showKey(true); return }
+  const st = { ...readStart(), mode: 'pl' }, src = sourceOf(st);
+  if (!src) { status(st.link ? "That doesn't look like a Spotify or Deezer playlist link." : 'Paste a playlist link first.', true); return }
+  prog(0.05); status('Reading the playlist.');
+  try {
+    const pl = src.kind === 'spotify' && mode === 'web' ? await spotify.loadSpotify(src) : await loadPlaylist(src, get);
+    showPlaylist(pl); status(''); prog(null); anStart = st;
+    go('playlist'); await runAnalysis(pl);
+  } catch (err) { oops(err) } finally { prog(null); paintAnHead() }
+}
+const pct = (n, all) => Math.round(100 * n / (all || 1));
+const bars = rows => `<ul class="bars">${rows.map(([lab, n, all, note]) => `<li><span>${esc(lab)}</span><span class="meter"><i style="width:${pct(n, all)}%"></i></span><span class="n">${esc(note ?? n)}</span></li>`).join('')}</ul>`;
+const songName = s => `${esc(s.t.title)} <span class="sub">by ${esc(s.t.artists[0] || '')}</span>`;
+function paintAnalysis(a, part) {
+  paintAnHead();
+  const sd = a.sides;
+  if (sd && !$('#dTags').textContent) $('#dTags').textContent = [...sd.profile.keys()].slice(0, 12).join(', ');
+  if (sd) {
+    const sides = sd.sides;
+    $('#aSides').innerHTML = sides.length > 1
+      ? bars(sides.map(x => [x.name.join(', '), x.share, 1, pct(x.share, 1) + '%'])) + sides.map(x => `<div class="sub">${esc(x.name.join(', '))}: ${esc([...x.profile.keys()].slice(0, 6).join(', '))}</div>`).join('')
+      : `One sound: ${esc([...sd.profile.keys()].slice(0, 6).join(', ')) || '–'}.`;
+  }
+  const m = moodOf(a);
+  if (m) {
+    const word = (r, v) => v < 0.35 ? r.lo : v > 0.65 ? r.hi : 'in between';
+    const hist = v => { const b = Array(10).fill(0); for (const x of v) b[Math.min(9, Math.floor(x * 10))]++; const mx = Math.max(...b); return `<span class="hist" aria-hidden="true">${b.map(n => `<i style="height:${Math.round(100 * n / mx)}%"></i>`).join('')}</span>` };
+    $('#aMood').innerHTML = m.rows.map(r => `<div class="moodrow"><b>${r.name}</b> ${hist(r.values)}mostly ${esc(word(r, r.mid))}.<br><span class="sub">${r.top}: ${songName(r.top1)}.${r.bottom ? ` ${r.bottom}: ${songName(r.bottom1)}.` : ''}</span></div>`).join('')
+      + `<div class="sub">From ReccoBeats, for ${m.n} of ${a.songs.length} songs.</div>`;
+  } else if (part !== 'mood' && !analysis?.running) $('#aMood').textContent = 'ReccoBeats has too few of these songs to say.';
+  const y = yearsOf(a);
+  if (y) $('#aYears').innerHTML = bars(y.decades.map(([d, n]) => [d + 's', n, Math.max(...y.decades.map(x => x[1])), n]))
+    + `<div class="sub">Oldest: ${songName(y.oldest)} (${y.oldest.year}). Newest: ${songName(y.newest)} (${y.newest.year}). Middle year ${y.mid}. Found for ${y.n} of ${a.songs.length} songs; a re-release can show a later year.</div>`;
+  const k = knownOf(a);
+  if (k) {
+    $('#aKnown').innerHTML = bars(k.bands.map(b => [b.name, b.n, k.n, pct(b.n, k.n) + '%']))
+      + `<div class="sub">The middle artist has about ${fmt(k.mid)} listeners on Last.fm. <button class="link" id="aMatch">Set the known–obscure slider to match</button></div>`;
+    $('#aMatch').onclick = () => {
+      const v = Math.round(k.niche * 100);
+      if (model?.playlist.id === shownPl?.id) { $('#niche').value = v; paintSliders(); $('#niche').dispatchEvent(new Event('input')); go('picks') }
+      else { pendingNiche = v; $('#anDig').click() }
+    };
+  }
+  if (a.artists) $('#aArtists').innerHTML = esc(a.artists.slice(0, 12).map(x => `${x.name} (${x.n}${x.listeners ? `, ${fmt(x.listeners)} listeners` : ''})`).join(', ')) + (a.artists.length > 12 ? `, and ${a.artists.length - 12} more.` : '.');
+  // the key and tempo section fills from the same lookups, if it hasn't yet
+  if (shownPl?.id === a.pl.id && !plFeat.length) {
+    const f = a.songs.filter(s => s.f && (s.f.cam || s.f.bpm)).map(s => ({ title: s.t.title, ...s.f }));
+    if (f.length >= 3) { plFeat = f; paintKeys() }
+  }
+}
+
 /* ---------- tags ---------- */
 // a comma list as separate tags: comma or enter ends one, backspace takes the
 // last back, × removes one, drag to reorder, the same word twice is one tag.
