@@ -387,7 +387,7 @@ export async function gather(pl, client, onProgress = () => {}) {
   let d2 = 0;
   await Promise.all(pre.map(c => artistInfo(lfm, c).then(() => onProgress(++d2 / pre.length, c.name, 2))));
 
-  await collabs(lfm, pre, seeds);
+  await Promise.all([collabs(lfm, pre, seeds), acrossScripts(dz, pre, seeds)]);
 
   const profile = unitTop(tagProfile);
   return { playlist: pl, seeds, have, cands: pre, profile, sides };
@@ -536,6 +536,31 @@ async function collabs(lfm, list, seeds) {
   }));
 }
 
+// last.fm writes some names in their own script (キタニタツヤ) where the
+// playlist has them romanised (Tatsuya Kitani), or the other way round, so the
+// playlist's own artist can come back as a new pick. deezer's artist search
+// knows both spellings: its first romanised answer among the top two is taken
+// as the same artist, and only that one (further down it lists collaborators)
+const otherScript = s => /[^\u0000-\u024f\s\p{P}\p{S}\d]/u.test(s || '');
+async function romanised(dz, name) {
+  try {
+    const d = await dz('search/artist', { q: name, limit: '2' });
+    return arr(d?.data).map(a => a.name).find(n => n && !otherScript(n)) || null;
+  } catch { return null }
+}
+async function acrossScripts(dz, list, seeds) {
+  const own = new Set(seeds.keys());
+  // the playlist's artists in another script, as romanised names too
+  const foreign = [...seeds.values()].filter(s => otherScript(s.name)).slice(0, 40);
+  await Promise.all(foreign.map(async s => { const r = await romanised(dz, s.name); if (r) own.add(artistKey(r)) }));
+  await Promise.all(list.filter(c => !c.own).map(async c => {
+    if (own.has(c.key)) { c.own = true; return }
+    if (!otherScript(c.name)) return;
+    const r = await romanised(dz, c.name);
+    if (r && own.has(artistKey(r))) c.own = true;
+  }));
+}
+
 function base(c) {
   const breadth = 1 + 0.18 * Math.max(0, c.via.size - 1);
   return (c.lfm + 0.7 * c.dz + 0.6 * c.trk) * breadth;
@@ -666,7 +691,7 @@ export async function deepen(model, client, onProgress = () => {}) {
   })));
   const add = [...fresh.values()].sort((a, b) => base(b) - base(a)).slice(0, 70);
   await Promise.all(add.map(c => artistInfo(lfm, c)));
-  await collabs(lfm, add, model.seeds);
+  await Promise.all([collabs(lfm, add, model.seeds), acrossScripts(client.dz, add, model.seeds)]);
   model.cands.push(...add.filter(c => c.listeners != null));
   return true;
 }
