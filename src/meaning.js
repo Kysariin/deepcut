@@ -50,6 +50,14 @@ export const LABELS = [
   ['innocence', 'innocent, pure and soft'], ['transformation', 'changing, becoming someone new'],
 ];
 
+// how close an ordinary song's lyrics come to each label, as [average,
+// spread], measured on 417 songs: last.fm's top 100 plus the top songs of 30
+// genres. love and sadness are close to almost everything, so a playlist is
+// described by what it's about more than songs usually are
+export const PRIOR = {"heartbreak":[0.311,0.1],"missing someone":[0.31,0.087],"falling in love":[0.362,0.089],"longing":[0.271,0.089],"desire":[0.353,0.092],"sex":[0.222,0.07],"devotion":[0.313,0.085],"a toxic relationship":[0.337,0.082],"jealousy":[0.229,0.079],"cheating":[0.259,0.064],"an ex":[0.3,0.085],"loneliness":[0.333,0.073],"feeling numb":[0.312,0.085],"sadness":[0.359,0.082],"depression":[0.196,0.072],"anxiety":[0.204,0.075],"self-destruction":[0.267,0.077],"self-hate":[0.242,0.072],"madness":[0.275,0.069],"grief":[0.174,0.076],"death":[0.172,0.088],"suicide":[0.244,0.075],"ghosts and haunting":[0.114,0.079],"violence":[0.226,0.071],"war":[0.184,0.067],"revenge":[0.258,0.077],"anger":[0.27,0.077],"rebellion":[0.133,0.065],"politics":[0.154,0.06],"control and power":[0.105,0.065],"money and fame":[0.169,0.073],"bragging":[0.233,0.064],"confidence":[0.239,0.059],"empowerment":[0.28,0.064],"self-love":[0.309,0.074],"partying":[0.2,0.073],"dancing":[0.249,0.075],"drinking":[0.245,0.072],"drugs":[0.157,0.067],"escape":[0.296,0.077],"freedom":[0.161,0.062],"driving at night":[0.155,0.073],"the city":[0.106,0.067],"small towns":[0.159,0.065],"home":[0.25,0.087],"growing up":[0.214,0.065],"nostalgia":[0.2,0.086],"childhood":[0.229,0.081],"youth":[0.223,0.065],"summer":[0.229,0.075],"winter":[0.239,0.064],"rain":[0.097,0.056],"the sea":[0.171,0.057],"nature":[0.11,0.064],"the sky and stars":[0.239,0.078],"space":[0.154,0.055],"night":[0.241,0.067],"dreams":[0.264,0.069],"the future":[0.162,0.062],"the end of the world":[0.219,0.074],"technology":[0.059,0.051],"the internet":[0.124,0.054],"faith":[0.236,0.077],"sin":[0.256,0.079],"the body":[0.147,0.065],"beauty":[0.18,0.063],"fashion":[0.092,0.073],"fantasy":[0.14,0.061],"travel":[0.129,0.069],"leaving":[0.311,0.077],"waiting":[0.295,0.065],"hope":[0.172,0.065],"happiness":[0.272,0.061],"friendship":[0.259,0.061],"family":[0.203,0.059],"regret":[0.22,0.077],"lies and secrets":[0.235,0.073],"identity":[0.3,0.072],"fame and its cost":[0.105,0.066],"work":[0.108,0.059],"street life":[0.235,0.066],"crime":[0.146,0.068],"obsession":[0.304,0.077],"innocence":[0.23,0.057],"transformation":[0.236,0.063]};
+// how far above an ordinary song a score is, in spreads
+export const lift = (name, score) => { const p = PRIOR[name]; return p ? (score - p[0]) / Math.max(0.03, p[1]) : 0 };
+
 let worker = null, broken = false, seq = 0;
 const waiting = new Map();
 function start() {
@@ -158,16 +166,20 @@ export async function bestLine(part, v) {
   return part.lines[bi];
 }
 
+// a song's labels by how far above an ordinary song they are, those at
+// least one spread above and close enough to be about it at all
+export const distinct = labels => labels.map(([n, sc]) => [n, lift(n, sc), sc]).filter(x => x[1] >= 1 && x[2] >= 0.2).sort((a, b) => b[1] - a[1]);
+
 // a playlist's lyrics as a whole: the average song, and which labels
 // its songs lean on (each song's top three, if they're clearly about them)
 export function profile(read) {
   const ok = read.filter(x => x.song);
   const v = average(ok.map(x => x.song.v));
   const counts = new Map();
-  for (const { song } of ok) for (const [name, s] of song.labels.slice(0, 3)) if (s >= 0.25) counts.set(name, (counts.get(name) || 0) + 1);
-  // some songs (plain love songs) and some labels sit close to everything;
-  // how close each usually is, so a match can be judged against that
+  // each song's three themes furthest above the ordinary, if clearly so
+  for (const { song } of ok) for (const [name] of distinct(song.labels).slice(0, 3)) counts.set(name, (counts.get(name) || 0) + 1);
+  // some songs (plain love songs) sit close to everything; how close each
+  // usually is, so a match can be judged against that
   const songsOut = ok.map(x => ({ title: x.title, v: x.song.v, usual: ok.reduce((t, y) => t + (y === x ? 0 : cos(x.song.v, y.song.v)), 0) / Math.max(1, ok.length - 1) }));
-  const usual = new Map(LABELS.map(([name], i) => [name, ok.reduce((t, x) => t + (x.song.labels.find(l => l[0] === name)?.[1] || 0), 0) / ok.length]));
-  return { v, songs: songsOut, usual, labels: [...counts].sort((a, b) => b[1] - a[1]), count: ok.length };
+  return { v, songs: songsOut, labels: [...counts].sort((a, b) => b[1] - a[1]), count: ok.length };
 }

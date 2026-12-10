@@ -478,9 +478,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 <script type="module">
 import { parseSource, loadPlaylist, makeClient, gather, rank, pickTrack, lookupTrack, trackKey, songReach, aimListeners, deepen } from './engine.js';
 import { makeLyrics, playlistThemes, themeMatch, parseWords, wordHits, readable } from './themes.js';
-import { readSong, readWords, profile as meaningProfile, closest, bestLine, cos, ABOUT } from './meaning.js';
+import { readSong, readWords, profile as meaningProfile, closest, bestLine, distinct, cos, ABOUT } from './meaning.js';
 import { vibesOf } from './vibes.js';
 import { features, featureBatcher, mixes, keysMix, tempoMix, label, distance } from './mix.js';
+import { heard } from './listen.js';
 
 const $ = s => document.querySelector(s);
 import { get, api, mode, translate } from './net.js';
@@ -716,11 +717,12 @@ async function loadKeys(pl) {
   const got = await features(client, pl.tracks.map(idOf).filter(Boolean));
   if (shownPl !== pl) return;
   // songs with no id (a list built from words) go through deezer, like the picks do
-  // 30 is plenty to see what a pick mixes with, and they wait behind the picks
-  const bare = pl.tracks.filter(t => !idOf(t)).slice(0, 30);
+  // (at most 80, and they wait behind the picks)
+  // and so do songs reccobeats doesn't know, worked out from their preview
+  const bare = pl.tracks.filter(t => !idOf(t) || !got.get(idOf(t))?.cam).slice(0, 80);
   const viaDz = new Map(await Promise.all(bare.map(async t => [t, await featFor(t.artists[0], t.title, true)])));
   if (shownPl !== pl) return;
-  plFeat = pl.tracks.map(t => ({ title: t.title, ...(got.get(idOf(t)) || viaDz.get(t)) })).filter(f => f.cam || f.bpm);
+  plFeat = pl.tracks.map(t => ({ title: t.title, ...((got.get(idOf(t))?.cam && got.get(idOf(t))) || viaDz.get(t) || got.get(idOf(t))) })).filter(f => f.cam || f.bpm);
   paintKeys();
   for (const el of document.querySelectorAll('#rows .row')) el.refresh?.();
   if (mixWeight()) rerankWithThemes(); else if (sortBy === 'mix') rerank();
@@ -730,7 +732,7 @@ function paintKeys() {
   const n = new Map(); for (const f of plFeat) if (f.cam) n.set(f.cam.code, (n.get(f.cam.code) || 0) + 1);
   const ks = [...n].sort((a, b) => b[1] - a[1]).slice(0, 8);
   $('#dKeys').innerHTML = ks.length ? hbars(ks.map(([k, c]) => [k, c, ks[0][1], c]))
-    + `<p class="note">Camelot keys, from ReccoBeats and Deezer, for ${plFeat.length} of ${shownPl?.tracks.length ?? '?'} songs.</p>` : '<p class="note">Not looked up yet.</p>';
+    + `<p class="note">Camelot keys, from ReccoBeats and Deezer, for ${plFeat.length} of ${shownPl?.tracks.length ?? '?'} songs.${plFeat.some(f => f.heard) ? ` ${plFeat.filter(f => f.heard).length} of them worked out here from Deezer's 30-second preview, so rougher.` : ''}</p>` : '<p class="note">Not looked up yet.</p>';
   const b = plFeat.map(f => f.bpm).filter(Boolean);
   paintSorts();
   if (b.length) {
@@ -753,6 +755,10 @@ function featFor(artist, title, low) {
     if (!info?.deezerId) return null;
     const t = await dzTrack(info.deezerId, low);
     const f = t?.isrc ? await featureOf(t.isrc) : null;
+    if (f?.cam && f?.bpm) return f;
+    // reccobeats doesn't know it: listen to deezer's preview
+    const h = await heard(get, info.deezerId);
+    if (h) return { ...(f || {}), ...h };
     return f || (t?.bpm > 0 ? { bpm: Math.round(t.bpm) } : null);
   })().catch(() => null));
   const p = feats.get(k);
@@ -835,6 +841,8 @@ async function themeFor(c) {
   const pick = await pickTrack(model, c, client, opts()).catch(() => null);
   if (!pick) return;
   const have = c.lyr && c.lyr.title === pick.title && !c.lyr.unknown;
+  // lyrics saved from an earlier visit come back without their reading
+  if (have && c.lyr.text && !c.lyr.song) { c.lyr.song = await readSong(c.lyr.text); if (c.lyr.song) c.lyr.match = null }
   if (have && (c.lyr.match || !c.lyr.text || !(lyrProfile?.count >= 4))) { if (terms.length && c.lyr.song) { hitsOf(c); await refineHits(c) } return }
   if (!have) {
     const l = await lyrics(c.name, pick.title, await altOf(c.name, pick.title));
@@ -856,7 +864,7 @@ function matchOf(lyr) {
   // closest song, and the themes it's most about, each against how close
   // they usually come (else one love song and "falling in love" win everywhere)
   const near = pm.songs.map(x => [cos(x.v, song.v) - x.usual, x.title]).sort((a, b) => b[0] - a[0])[0];
-  const about = song.labels.filter(([, sc]) => sc >= 0.3).map(([n, sc]) => [n, sc - (pm.usual.get(n) || 0)]).sort((a, b) => b[1] - a[1]).filter(x => x[1] > 0.05).slice(0, 2).map(x => x[0]);
+  const about = distinct(song.labels).slice(0, 2).map(x => x[0]);
   return { sim: cos(song.v, pm.v), near: near?.[1], about, shared: [] };
 }
 // deezer's spelling of a song, for lyric sites that spell it that way

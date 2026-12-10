@@ -74,4 +74,5 @@ export function distance(a, b) {
   return Math.min(d, 12 - d) + (a.cam.l !== b.cam.l) + tempoGap(a.bpm, b.bpm) / 0.06;
 }
 
-export const label = f => [f?.cam?.code, f?.bpm && f.bpm + ' BPM'].filter(Boolean).join(', ');
+// worked out from the preview: said as "about"
+export const label = f => (f?.heard ? 'about ' : '') + [f?.cam?.code, f?.bpm && f.bpm + ' BPM'].filter(Boolean).join(', ');

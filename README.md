@@ -17,7 +17,7 @@ uses last.fm, deezer, lrclib and lyrics.ovh (lyrics). i'll explain the ranking h
 
 ## key + bpm
 
-camelot key and bpm from reccobeats, so you can see what mixes into what. picks can be ordered by how they mix with your playlist, by tempo or by key. kept songs can be put in a set order (smoothest, build up, wind down) or moved around by hand. more on this later.
+camelot key and bpm from reccobeats, so you can see what mixes into what. songs reccobeats doesn't know get worked out from deezer's 30-second preview, right here (`src/listen.js`), and show as "about 8B, 125 BPM". checked against reccobeats on 33 songs: the tempo matched on 23 and was half or double on 7 more, and the key matched on about half and was one step off on the camelot wheel for most of the rest. spotify doesn't offer key or tempo to apps like this anymore. picks can be ordered by how they mix with your playlist, by tempo or by key. kept songs can be put in a set order (smoothest, build up, wind down) or moved around by hand. more on this later.
 
 ## your own words
 
@@ -25,7 +25,7 @@ type words into "lyrics about" and picks whose lyrics mention them go up. a word
 
 ## lyrics by meaning
 
-lyrics are compared by meaning, not word lists. a small language model ([all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), 23 mb, in `src/models/`) runs on your device through onnx runtime (`src/vendor/`), so nothing gets sent anywhere and there's no key. each song's lyrics become a vector once and are saved. a pick's lyrics are scored against the playlist's as a whole, and each row says which song on the playlist they're closest to. themes on the playlist page come from matching lyrics against short descriptions in `src/meaning.js`. if the model can't load, the old word lists in `src/themes.js` take over.
+lyrics are compared by meaning, not word lists. a small language model ([all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), 23 mb, in `src/models/`) runs on your device through onnx runtime (`src/vendor/`), so nothing gets sent anywhere and there's no key. each song's lyrics become a vector once and are saved. a pick's lyrics are scored against the playlist's as a whole, and each row says which song on the playlist they're closest to. themes on the playlist page come from matching lyrics against short descriptions in `src/meaning.js`, ranked by how much more the playlist is about each one than ordinary songs are (measured on 417 songs across 30 genres), so love and sadness don't win every time. if the model can't load, the old word lists in `src/themes.js` take over.
 
 the mood words in the summary ("feels dreamy, ethereal") are the tags people put on the songs on last.fm. last.fm keeps about ten tags a song, mostly genres, so plenty of playlists get none.
 
