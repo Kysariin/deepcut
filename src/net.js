@@ -28,7 +28,9 @@ function jsonp(url) {
 
 // through the shared cache when there is one. an answer from the service
 // itself (even an error) is final; the cache being unreachable or busy isn't
+const CACHED = new Set(['ws.audioscrobbler.com', 'api.deezer.com', 'api.reccobeats.com', 'lrclib.net', 'api.lyrics.ovh']);
 async function cacheGet(url) {
+  if (!CACHED.has(new URL(url).host)) return undefined;
   let r; try { r = await fetch(CACHE_URL + '?url=' + encodeURIComponent(url)) } catch { return undefined }
   const t = await r.text();
   // refused, busy, or the service didn't answer cloudflare (reccobeats sometimes won't): go direct
@@ -59,7 +61,7 @@ async function previewGet(url) {
 }
 
 // in the preview, localStorage deepcut:viacache = 1 tries the shared cache first
-export const get = mode === 'app' ? url => invoke('http_get', { url }) : mode === 'preview' ? ((url, o) => CACHE_URL && localStorage.getItem('deepcut:viacache') ? webGet(url, o) : previewGet(url)) : webGet;
+export const get = mode === 'app' ? url => invoke('http_get', { url }) : mode === 'preview' ? (async (url, o) => (!o?.fresh && CACHE_URL && localStorage.getItem('deepcut:viacache') && await cacheGet(url)) || previewGet(url)) : webGet;
 
 export const api = mode === 'app' ? {
   status: () => invoke('status'), setKey: key => invoke('set_key', { key }), open: url => invoke('open_external', { url }),

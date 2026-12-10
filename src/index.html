@@ -238,8 +238,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
   html,body{height:auto}
   body{overflow-y:auto;overflow-x:hidden;padding-bottom:calc(64px + env(safe-area-inset-bottom))}
   .app{height:auto;min-height:100%}
-  .list{overflow:visible;padding:4px 14px 24px}
-  .bar{padding:10px 14px 4px}
+  .list{overflow:visible;padding:4px 14px 24px;border-top:0}
+  .bar{padding:10px 14px 8px;border-bottom:1px solid var(--soft)}
   .bar h1{font-size:28px}
   .nav{position:fixed;left:0;right:0;bottom:0;z-index:20;margin:0;flex-wrap:nowrap;justify-content:space-around;gap:0;background:var(--panel);border-top:1px solid var(--rule);padding:0 2px env(safe-area-inset-bottom)}
   .nav .sep{display:none}
@@ -248,9 +248,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
   .nav .c{margin-left:3px}
   .progress{position:fixed;top:0;left:0;right:0;margin:0;z-index:21;height:3px}
   #status{margin:4px 14px 0}
-  .start{margin:4px 14px 0}
-  .start input,.about input,#key{font-size:16px}
-  #plLink{font-size:14px}
+  .start{margin:12px 14px 0}
+  #form:not([hidden])~.list{border-top:1px solid var(--soft);margin-top:14px}
+  /* phones zoom into any text box under 16px when it's tapped */
+  input:not([type=range]):not([type=checkbox]),textarea,select{font-size:16px!important}
   .startgo{flex-wrap:wrap;gap:8px 14px}
   .go{min-height:44px;padding:8px 20px}
   #hello{padding:24px 0 10px}
@@ -1052,7 +1053,8 @@ function go(v) {
   if (v === 'kept') renderKept();
   if (v === 'recent') renderRecent();
   if (v === 'settings') paintSettings();
-  if (v === 'new') { paintHelloRecent(); (startMode === 'pl' ? $('#plLink') : $('#vibes')).focus() }
+  // no focus on touch screens: it'd throw the keyboard up over the page
+  if (v === 'new') { paintHelloRecent(); if (!matchMedia('(pointer:coarse)').matches) (startMode === 'pl' ? $('#plLink') : $('#vibes')).focus() }
   if (moved) scroller().scrollTop = 0;
   keptTab();
 }
