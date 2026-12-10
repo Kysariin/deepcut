@@ -5,8 +5,15 @@
 // have to carry it.
 //
 //   GET /?url=<the real url>
+//   GET or POST /sync, with a spotify login: your library, see sync() below
+//   POST /batch {"urls": [up to 16]} -> [{s: status, t: text}, ...] in the
+//     same order: one request from the page instead of 16. 16 keeps a batch
+//     under the free plan's 50 outside calls a request (a look in the cache,
+//     the service, a save)
 //
 // only the hosts below, only from the origins in ALLOWED_ORIGINS.
+
+const BATCH = 16;
 
 const TTL = { // seconds an answer is kept
   'ws.audioscrobbler.com': 14 * 86400,
@@ -76,10 +83,11 @@ export default {
   async fetch(req, env, ctx) {
     const origin = req.headers.get('Origin') || '';
     const c = cors(origin, env);
-    if (req.method === 'OPTIONS') return new Response(null, { status: c ? 204 : 403, headers: { ...c, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' } });
+    if (req.method === 'OPTIONS') return new Response(null, { status: c ? 204 : 403, headers: { ...c, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400' } });
     if (!c) return reply(403, '{"error":"not allowed"}');
-    const isTr = new URL(req.url).pathname === '/translate';
-    if (req.method !== (isTr ? 'POST' : 'GET')) return reply(405, '{"error":"wrong method"}', c);
+    const path = new URL(req.url).pathname, isTr = path === '/translate', isBatch = path === '/batch';
+    if (path === '/sync') return sync(req, env, c);
+    if (req.method !== (isTr || isBatch ? 'POST' : 'GET')) return reply(405, '{"error":"wrong method"}', c);
 
     if (env.LIMITER) {
       const { success } = await env.LIMITER.limit({ key: req.headers.get('CF-Connecting-IP') || 'anon' });
@@ -87,10 +95,47 @@ export default {
     }
     if (isTr) return translate(req, env, ctx, c);
 
+    if (isBatch) {
+      let urls; try { urls = (await req.json()).urls } catch { }
+      if (!Array.isArray(urls) || !urls.length || urls.length > BATCH) return reply(400, `{"error":"send 1 to ${BATCH} urls"}`, c);
+      const out = await Promise.all(urls.map(x => one(String(x), env, ctx).catch(() => ({ s: 502, t: '' }))));
+      return reply(200, JSON.stringify(out), c);
+    }
+    const r = await one(new URL(req.url).searchParams.get('url'), env, ctx);
+    return reply(r.s, r.t, { ...c, ...(r.h && { 'X-Cache': r.h }) });
+  },
+};
+
+// your library (digs, kept songs, settings) on every device you log in to
+// spotify on. the page sends its spotify token; spotify says whose it is, and
+// that account's library is read (GET) or written (POST) in KV under a hash
+// of the account id. nothing else about you is kept
+const MAX_LIBRARY = 1 << 20;
+async function sync(req, env, c) {
+  if (!env.SYNC) return reply(503, '{"error":"sync isn\'t set up"}', c);
+  if (req.method !== 'GET' && req.method !== 'POST') return reply(405, '{"error":"wrong method"}', c);
+  const auth = req.headers.get('Authorization') || '';
+  if (!/^Bearer [\w.-]{20,}$/.test(auth)) return reply(401, '{"error":"log in to spotify"}', c);
+  let me;
+  try { const r = await fetch('https://api.spotify.com/v1/me', { headers: { Authorization: auth } }); if (r.ok) me = await r.json() } catch { }
+  if (!me?.id) return reply(401, '{"error":"spotify didn\'t recognise that login"}', c);
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('deepcut:' + me.id)))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const key = 'lib:' + hash;
+  if (req.method === 'GET') return reply(200, (await env.SYNC.get(key)) || '{}', c);
+  const body = await req.text();
+  if (body.length > MAX_LIBRARY) return reply(413, '{"error":"library too big"}', c);
+  try { JSON.parse(body) } catch { return reply(400, '{"error":"not json"}', c) }
+  await env.SYNC.put(key, body);
+  return reply(200, '{"ok":true}', c);
+}
+
+// one url: the saved answer, or the service's (kept if it's worth keeping).
+// { s: status, t: text, h: hit or miss }
+async function one(raw, env, ctx) {
     let u;
-    try { u = new URL(new URL(req.url).searchParams.get('url')) } catch { return reply(400, '{"error":"bad url"}', c) }
+    try { u = new URL(raw) } catch { return { s: 400, t: '{"error":"bad url"}' } }
     const ttl = TTL[u.hostname];
-    if (u.protocol !== 'https:' || !ttl) return reply(400, '{"error":"host not allowed"}', c);
+    if (u.protocol !== 'https:' || !ttl) return { s: 400, t: '{"error":"host not allowed"}' };
 
     // the cache key never holds the last.fm key; the request to last.fm does
     u.searchParams.delete('api_key');
@@ -99,13 +144,13 @@ export default {
     const key = new Request('https://deepcut-cache/' + encodeURIComponent(u.toString()));
     const cache = caches.default;
     const hit = await cache.match(key);
-    if (hit) return reply(200, await hit.text(), { ...c, 'X-Cache': 'hit' });
+    if (hit) return { s: 200, t: await hit.text(), h: 'hit' };
 
     const real = new URL(u);
     if (real.hostname === 'ws.audioscrobbler.com') real.searchParams.set('api_key', env.LASTFM_KEY);
     let res;
     try { res = await fetch(real, { headers: { 'User-Agent': 'deepcut (playlist tool)' } }) }
-    catch { return reply(502, '{"error":"upstream didn\'t answer"}', c) }
+    catch { return { s: 502, t: '{"error":"upstream didn\'t answer"}' } }
     let text = await res.text();
     // an apple music page is ~400kb of html around the json deepcut reads: keep just the json
     if (u.hostname === 'music.apple.com') text = text.match(/<script type="application\/json" id="serialized-server-data">([\s\S]*?)<\/script>/)?.[1] || '';
@@ -114,6 +159,5 @@ export default {
     if (fine && keepable(u.hostname, text)) {
       ctx.waitUntil(cache.put(key, new Response(text, { status: res.status, headers: { 'Cache-Control': `public, max-age=${ttl}` } })));
     }
-    return reply(res.status, text, { ...c, 'X-Cache': 'miss' });
-  },
-};
+    return { s: res.status, t: text, h: 'miss' };
+}

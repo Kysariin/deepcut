@@ -74,6 +74,9 @@ function token() {
   return login();
 }
 
+// a current access token, without opening a login (for syncing your library)
+export const accessToken = () => loggedIn() ? token().then(t => t.access) : Promise.reject(new Error('not logged in'));
+
 async function sp(path, opts = {}) {
   for (let tries = 0; ; tries++) {
     const t = await token();

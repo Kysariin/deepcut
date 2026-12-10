@@ -198,7 +198,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 /* the analysis: rows of label, bar, count */
 .anhead{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:14px 6px 0;font-size:14px;color:var(--muted)}
 /* the playlist tab: a chart for each part, numbers on the bars */
-.an{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:0 48px;padding:4px 6px 48px;max-width:1100px}
+.an{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 44px;padding:4px 6px 48px}
 .an section{padding:18px 0 24px;border-top:1px solid var(--soft)}
 .an .wide{grid-column:1/-1}
 .an h3{margin:0 0 14px;font:300 23px/1.15 var(--serif);color:var(--ink);font-variant-numeric:lining-nums}
@@ -251,6 +251,43 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 #hello{max-width:560px;padding-top:36px}
 .tries .meta{font-size:14px;color:var(--muted)}
 .page{max-width:720px;padding:8px 20px 40px}
+/* the library: every dig, down the left on wide windows, its own page on narrow ones */
+.body{flex:1;display:flex;min-height:0}
+.col{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.lib{width:250px;flex:none;display:flex;flex-direction:column;gap:10px;padding:12px 12px 24px 16px;border-top:1px solid var(--soft);border-right:1px solid var(--soft);overflow-y:auto}
+.libnew{align-self:flex-start;color:var(--iris);font-size:14px;padding:2px 0}
+.libnew:hover{color:var(--ink)}
+.libfind{width:100%;border:0;border-bottom:1px solid var(--rule);background:transparent;outline:0;padding:5px 0;font:inherit;font-size:14px;color:var(--ink);caret-color:var(--iris);user-select:text}
+.libfind:focus{border-bottom-color:var(--deep)}
+.libfind::placeholder{color:var(--dim)}
+.page .libfind{max-width:360px;margin:6px 0 4px}
+.liblist{display:flex;flex-direction:column}
+.libgroup{font-size:14px;color:var(--dim);margin:12px 0 2px}
+.libitem{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 8px;margin-left:-8px}
+.libitem:hover{background:var(--panel)}
+.libitem[aria-current=true]{background:var(--panel);box-shadow:inset 2px 0 0 var(--iris)}
+.libitem .open{flex:1;display:flex;align-items:center;gap:10px;text-align:left;min-width:0}
+.libitem img,.libitem .ph{width:34px;height:34px;object-fit:cover;flex:none;border:1px solid var(--rule)}
+.libitem .ph{background:var(--panel)}
+.libitem .tx{display:flex;flex-direction:column;min-width:0}
+.libitem b{font-weight:400;color:var(--ink);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.libitem .tx span{font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.libitem .x{font-size:14px;color:var(--dim);visibility:hidden}
+.libitem:hover .x,.libitem .x:focus{visibility:visible}
+.libitem .x:hover{color:var(--ink)}
+.liblist.wide .libitem{padding:9px 8px;border-top:1px solid var(--soft);margin-left:0}
+.liblist.wide .libitem img,.liblist.wide .libitem .ph{width:40px;height:40px}
+.liblist.wide .x{visibility:visible}
+.libnone{font-size:14px;color:var(--muted);margin:8px 0}
+.about.own{max-width:640px;margin:0}
+.ownres{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 44px}
+.ownres li{padding:9px 0;border-top:1px solid var(--soft)}
+.ownres b{font:300 18px/1.25 var(--serif);color:var(--ink)}
+.ownres .by{color:var(--muted);font-size:14px}
+.ownres p{margin:3px 0 0;font-size:14px;color:var(--body)}
+.ownres em{color:var(--iris);font-style:normal}
+@media (max-width:999px){.lib{display:none}}
+@media (min-width:1000px){.nav [data-go=recent],#helloRecent{display:none}}
 .page h2{margin:6px 0 4px;font:300 27px/1.1 var(--serif);color:var(--ink);font-variant-numeric:lining-nums}
 .page>p{margin:0 0 14px;font-size:14px;color:var(--muted)}
 .recent{list-style:none;margin:0;padding:0}
@@ -284,6 +321,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
   html,body{height:auto}
   body{overflow-y:auto;overflow-x:hidden;padding-bottom:calc(64px + env(safe-area-inset-bottom))}
   .app{height:auto;min-height:100%}
+  .body,.col{display:block}
+  .liblist.wide .x{visibility:visible}
   .list{overflow:visible;padding:4px 14px 24px;border-top:0}
   .bar{padding:10px 14px 8px;border-bottom:1px solid var(--soft)}
   .bar h1{font-size:28px}
@@ -347,7 +386,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
       <button data-go="kept" disabled>kept<span class="c" id="keptN" hidden></span></button>
       <button data-go="playlist" disabled>playlist</button>
       <span class="sep" aria-hidden="true"></span>
-      <button data-go="recent">recent</button>
+      <button data-go="recent">library</button>
       <button data-go="settings">settings</button>
     </nav>
     <span class="grow" data-tauri-drag-region></span>
@@ -356,6 +395,13 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
     <button class="ib" id="wclose" title="close" aria-label="close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
   </header>
 
+  <div class="body">
+  <aside class="lib" id="lib" aria-label="your digs">
+    <button class="libnew" id="libNew">+ new dig</button>
+    <input class="libfind" id="libFind" type="search" placeholder="find a dig" spellcheck="false" aria-label="find a past dig">
+    <div class="liblist" id="libList"></div>
+  </aside>
+  <div class="col">
   <form class="start" id="form" autocomplete="off">
     <p class="editnote" id="editNote" hidden></p>
     <div class="modes" role="group" aria-label="start from">
@@ -440,15 +486,20 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <section class="ly"><h3>Lyrics</h3><div id="dThemes"></div><p class="note" id="dWords"></p><p class="note" id="dCov"></p></section>
         <section><h3>Keys</h3><div id="dKeys"></div></section>
         <section><h3>Tempo</h3><div id="dTempo"></div></section>
+        <section class="wide"><h3>Search the lyrics</h3>
+          <label class="about own">lyrics about <input type="text" id="ownKw" placeholder="your own words, like rain, leaving home, machines" spellcheck="false" aria-label="words to look for in your songs' lyrics"></label>
+          <p class="note" id="ownState">Finds songs on this playlist whose lyrics use your words or mean something close.</p>
+          <div id="ownRes"></div></section>
         <section class="wide"><h3>Songs</h3><div id="aSongs"></div></section>
         <section class="wide"><h3>For the picks</h3><p class="dug note" id="dTypical"></p><label class="check"><input type="checkbox" id="newonly" checked> <span id="dOwnArtists">Leave out artists already on the playlist</span></label></section>
       </div>
       </div>
     </div>
     <section class="page" id="recentView" hidden>
-      <h2>recent</h2>
+      <h2>library</h2>
       <p>Playlists and vibes you've dug into. Your kept songs and slider settings are saved with each one.</p>
-      <ul class="recent" id="recentList"></ul>
+      <input class="libfind" id="recFind" type="search" placeholder="find a dig" spellcheck="false" aria-label="find a past dig">
+      <div class="liblist wide" id="recentList"></div>
     </section>
     <section class="page" id="settingsView" hidden>
       <h2>settings</h2>
@@ -456,7 +507,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <dt>Spotify</dt><dd><span id="spstate"></span> <button id="splog" class="link"></button></dd>
         <dt>Last.fm key</dt><dd><span id="keystate"></span> <button id="rekey">change</button></dd>
         <dt>Saved answers</dt><dd>Answers from Last.fm, Deezer and ReccoBeats are kept for a few weeks so repeat digs are quick. <button id="clearcache">clear them</button></dd>
-        <dt>Recent list</dt><dd><button id="clearrecent">clear it</button></dd>
+        <dt>Library</dt><dd><button id="clearrecent">clear it</button></dd>
         <dt>Sources</dt><dd>Track lists from Spotify, Apple Music and Deezer, similar artists from Last.fm and Deezer, previews from Deezer, lyrics from lrclib and lyrics.ovh, key and tempo from ReccoBeats.</dd>
       </dl>
     </section>
@@ -472,6 +523,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
       <form class="keyform" id="keyform"><input id="key" placeholder="32 character api key" autocomplete="off" spellcheck="false" aria-label="last.fm api key"><button class="go" type="submit">save</button></form>
     </div>
   </main>
+  </div>
+  </div>
 </div>
 <audio id="audio" preload="none"></audio>
 
@@ -482,6 +535,7 @@ import { readSong, readWords, profile as meaningProfile, closest, bestLine, dist
 import { vibesOf } from './vibes.js';
 import { features, featureBatcher, mixes, keysMix, tempoMix, label, distance } from './mix.js';
 import { heard } from './listen.js';
+import * as sync from './sync.js';
 
 const $ = s => document.querySelector(s);
 import { get, api, mode, translate } from './net.js';
@@ -536,7 +590,7 @@ function showKey(on) {
 $('#keyform').onsubmit = async e => { e.preventDefault(); try { hasKey = (await api.setKey($('#key').value)).has_key; $('#key').value = ''; if (hasKey) { showKey(false); client = makeClient(get); status('Key saved.') } } catch (err) { oops(err) } };
 $('#rekey').onclick = () => showKey(true);
 $('#clearcache').onclick = async e => { const b = e.currentTarget; await cacheClear(); b.textContent = 'cleared' };
-$('#clearrecent').onclick = e => { localStorage.removeItem('deepcut:recent'); e.currentTarget.textContent = 'cleared'; paintHelloRecent() };
+$('#clearrecent').onclick = e => { sync.forget(recents().map(r => r.id)); localStorage.removeItem('deepcut:recent'); e.currentTarget.textContent = 'cleared'; paintHelloRecent(); paintLib(); syncSoon() };
 
 /* ---------- state ---------- */
 let client = makeClient(get);
@@ -550,7 +604,7 @@ const PAGE = 25;
 let sortBy = 'fit'; // best fit, or by how it mixes: mix / tempo / key
 const lyricsOn = () => $('#lyrOn').checked && lyrProfile?.count >= 4;
 const storeKey = () => 'deepcut:' + model.playlist.id;
-const save = () => { if (model) localStorage.setItem(storeKey(), JSON.stringify({ keep: [...keep], nope: [...nope], niche: +$('#niche').value, lyrOn: $('#lyrOn').checked, lyrW: +$('#lyrW').value, newOnly: $('#newonly').checked, words: $('#kw').value, sortBy })) };
+const save = () => { if (model) { syncSoon(); queueMicrotask(paintLib) } if (model) localStorage.setItem(storeKey(), JSON.stringify({ keep: [...keep], nope: [...nope], niche: +$('#niche').value, lyrOn: $('#lyrOn').checked, lyrW: +$('#lyrW').value, newOnly: $('#newonly').checked, words: $('#kw').value, sortBy, t: Date.now() })) };
 function restore() {
   // lyrics start off every time: reading them is the slow part, so it's asked for, not assumed
   keep = new Map(); nope = new Set(); $('#kw').value = ''; terms = []; sortBy = 'fit'; $('#lyrOn').checked = false;
@@ -1023,7 +1077,7 @@ function row(r) {
   const c = r.c, el = document.createElement('div');
   el.className = 'row' + (keep.has(c.key) ? ' isKept' : '');
   el.innerHTML = `
-    <div class="art"><img alt="" hidden><button class="play" aria-label="play preview" hidden>${PLAY}</button></div>
+    <div class="art"><img alt="" loading="lazy" hidden><button class="play" aria-label="play preview" hidden>${PLAY}</button></div>
     <div class="info">
       <h3><span class="t pending">finding a song</span> <span class="by">by ${esc(c.name)}</span></h3>
       <div class="why">${sentence(r)}</div>
@@ -1224,7 +1278,7 @@ function go(v) {
   // no focus on touch screens: it'd throw the keyboard up over the page
   if (v === 'new') { paintHelloRecent(); if (!matchMedia('(pointer:coarse)').matches) (startMode === 'pl' ? $('#plLink') : $('#vibes')).focus() }
   if (moved) scroller().scrollTop = 0;
-  keptTab();
+  keptTab(); paintLib();
 }
 // the nav: which section you're in, and the kept count
 function keptTab() {
@@ -1264,30 +1318,58 @@ function remember(pl, st, was) {
   list = list.filter(r => r.id !== pl.id);
   const i = at >= 0 ? list.findIndex(r => r.id === was) : -1;
   if (i >= 0) list.splice(i, 1, entry); else list.unshift(entry);
-  localStorage.setItem('deepcut:recent', JSON.stringify(list.slice(0, 30)));
+  localStorage.setItem('deepcut:recent', JSON.stringify(list.slice(0, 200)));
+  paintLib(); syncSoon();
 }
-const ago = t => { const m = (Date.now() - t) / 6e4; return m < 2 ? 'just now' : m < 60 ? `${Math.round(m)} minutes ago` : m < 1440 ? `${Math.round(m / 60)} hours ago` : m < 2880 ? 'yesterday' : `${Math.round(m / 1440)} days ago` };
+const ago = t => { const m = (Date.now() - t) / 6e4, n = (x, w) => `${x} ${w}${x === 1 ? '' : 's'} ago`; return m < 2 ? 'just now' : m < 60 ? n(Math.round(m), 'minute') : m < 1440 ? n(Math.round(m / 60), 'hour') : m < 2880 ? 'yesterday' : n(Math.round(m / 1440), 'day') };
 const keptIn = id => { try { return JSON.parse(localStorage.getItem('deepcut:' + id) || 'null')?.keep?.length || 0 } catch { return 0 } };
 const metaOf = r => [r.words ? 'from genres & vibes' : `${r.n} tracks`, keptIn(r.id) && `${keptIn(r.id)} kept`, ago(r.at)].filter(Boolean).join(' · ');
 function reopen(r) {
   if (model?.playlist.id === r.id) return go('picks');
   fillStart(r.st); $('#form').requestSubmit();
 }
-function renderRecent() {
-  const box = $('#recentList'), list = recents(); box.innerHTML = '';
-  if (!list.length) { box.innerHTML = '<li><span class="meta">Nothing yet. Whatever you dig into shows up here.</span></li>'; return }
+// a dig's words, for finding it again: its name, what it was started from,
+// and the songs kept from it
+function findText(r) {
+  const st = r.st || {}, parts = [r.name, st.vibes, st.lyr, (st.songs || []).map(x => `${x.artist || ''} ${x.title || ''}`).join(' ')];
+  try { const s = JSON.parse(localStorage.getItem('deepcut:' + r.id) || 'null'); for (const [, v] of s?.keep || []) parts.push(v?.title, v?.artist, v?.name) } catch { }
+  return parts.filter(Boolean).join(' ').toLowerCase();
+}
+// today, yesterday, this week, this month, then by month
+function groupName(t) {
+  const d = new Date(t), now = new Date(), day = 864e5;
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (t >= start) return 'today';
+  if (t >= start - day) return 'yesterday';
+  if (t >= start - 6 * day) return 'this week';
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) return 'this month';
+  return d.toLocaleDateString('en', { month: 'long', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+}
+function libList(box, q, wide) {
+  const all = recents(), want = (q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = want.length ? all.filter(r => { const t = findText(r); return want.every(w => t.includes(w)) }) : all;
+  box.innerHTML = '';
+  if (!all.length) { box.innerHTML = '<p class="libnone">Nothing yet. Whatever you dig into shows up here.</p>'; return }
+  if (!list.length) { box.innerHTML = `<p class="libnone">No dig matches “${esc(q.trim())}”.</p>`; return }
+  let group = null;
   for (const r of list) {
-    const li = document.createElement('li'), now = model?.playlist.id === r.id;
-    li.innerHTML = `${r.cover ? `<img alt="" src="${esc(r.cover)}">` : '<span class="ph"></span>'}
-      <button class="open"><b>${esc(r.name)}</b><span>${esc(metaOf(r))}</span></button>
-      ${now ? '<span class="now">open now</span>' : '<button class="x">forget</button>'}`;
-    li.querySelector('.open').onclick = () => reopen(r);
-    li.querySelector('.x')?.addEventListener('click', () => {
-      localStorage.setItem('deepcut:recent', JSON.stringify(recents().filter(x => x.id !== r.id))); renderRecent();
+    const g = groupName(r.at); if (g !== group) { group = g; box.insertAdjacentHTML('beforeend', `<p class="libgroup">${esc(g)}</p>`) }
+    const el = document.createElement('div'), now = model?.playlist.id === r.id || (!model && shownPl?.id === r.id);
+    el.className = 'libitem'; if (now) el.setAttribute('aria-current', 'true');
+    el.innerHTML = `<button class="open" title="${esc(r.name)}">${r.cover ? `<img alt="" loading="lazy" src="${esc(r.cover)}">` : '<span class="ph"></span>'}<span class="tx"><b>${esc(r.name)}</b><span>${esc(wide ? metaOf(r) : shortMeta(r))}</span></span></button>${now ? '' : '<button class="x" title="take it out of the library">forget</button>'}`;
+    el.querySelector('.open').onclick = () => { reopen(r); if (!wide) paintLib() };
+    el.querySelector('.x')?.addEventListener('click', () => {
+      sync.forget([r.id]); localStorage.setItem('deepcut:recent', JSON.stringify(recents().filter(x => x.id !== r.id))); paintLib(); syncSoon();
     });
-    box.appendChild(li);
+    box.appendChild(el);
   }
 }
+const shortMeta = r => [r.words ? 'genres & vibes' : `${r.n} tracks`, keptIn(r.id) && `${keptIn(r.id)} kept`].filter(Boolean).join(' · ');
+const renderRecent = () => libList($('#recentList'), $('#recFind').value, true);
+const paintLib = () => { libList($('#libList'), $('#libFind').value, false); if (view === 'recent') renderRecent() };
+$('#libFind').addEventListener('input', () => libList($('#libList'), $('#libFind').value, false));
+$('#recFind').addEventListener('input', renderRecent);
+$('#libNew').onclick = () => go('new');
 function paintHelloRecent() {
   const list = recents().slice(0, 3), box = $('#helloRecentList'); box.innerHTML = '';
   $('#helloRecent').hidden = !list.length;
@@ -1311,7 +1393,7 @@ function renderKept() {
   list.forEach(([key, k], i) => {
     const el = document.createElement('div'); el.className = 'row'; el.draggable = true; el.dataset.key = key; els.push(el);
     el.innerHTML = `
-      <div class="art"><img alt="" hidden><button class="play" aria-label="play preview" hidden>${PLAY}</button></div>
+      <div class="art"><img alt="" loading="lazy" hidden><button class="play" aria-label="play preview" hidden>${PLAY}</button></div>
       <div class="info">
         <h3><span class="pos">${i + 1}</span> ${esc(k.title || '?')} <span class="by">by ${esc(k.artist)}</span></h3>
         <div class="why"></div>
@@ -1423,12 +1505,12 @@ const copy = async (btn, text) => {
 $('#copylist').onclick = e => copy(e.currentTarget, [...keep.values()].map(k => `${k.artist} – ${k.title}`).join('\n'));
 /* ---------- spotify ---------- */
 const paintSpotify = () => {
-  $('#spstate').textContent = !spotify.ready ? 'Not set up (no client id in config.js).' : spotify.loggedIn() ? 'Logged in.' : 'Not logged in.';
+  $('#spstate').textContent = !spotify.ready ? 'Not set up (no client id in config.js).' : spotify.loggedIn() ? 'Logged in. Your library, kept songs and settings are the same on every device you log in on.' : 'Not logged in. Log in to have your library, kept songs and settings on every device.';
   $('#splog').hidden = !spotify.ready; $('#splog').textContent = spotify.loggedIn() ? 'log out' : 'log in';
   $('#spadd').hidden = !model?.playlist.id.startsWith('playlist:');
   if (!$('#spadd').hidden) $('#spadd').textContent = `add to ${model.playlist.name}`;
 };
-$('#splog').onclick = () => { if (spotify.loggedIn()) { spotify.logout(); paintSpotify() } else spotify.login().then(paintSpotify, oops) };
+$('#splog').onclick = () => { if (spotify.loggedIn()) { spotify.logout(); paintSpotify() } else spotify.login().then(() => { paintSpotify(); pullLibrary() }, oops) };
 const keptMsg = html => { $('#keptmsg').hidden = !html; $('#keptmsg').innerHTML = html || '' };
 async function saveKept(btn, to, opts2 = {}) {
   if (!keep.size) return;
@@ -1582,8 +1664,9 @@ async function runAnalysis(pl) {
   if (analysis?.id === pl.id) return;
   const me = analysis = { id: pl.id, a: null, running: true };
   for (const id of ['#aSides', '#aMood', '#aYears', '#aKnown', '#aArtists', '#aSongs']) $(id).innerHTML = '<p class="note">Looking…</p>';
-  songsAll = false;
+  songsAll = false; ownRun++; $('#ownRes').innerHTML = ''; paintOwnState();
   paintAnHead();
+  if ($('#ownKw').value.trim()) searchOwn();
   me.a = await analyze(pl, client, (a, part) => { if (analysis === me) { me.a = a; paintAnalysis(a, part) } }).catch(() => null);
   me.running = false;
   if (analysis === me && me.a) paintAnalysis(me.a);
@@ -1694,6 +1777,57 @@ const SORT_MENU = [
   ['instrumental', 'instrumental'], ['speech', 'spoken words'], ['live', 'sounds live'], ['loud', 'loudness'],
   ['bpm', 'tempo'], ['key', 'key'], ['year', 'year'], ['listeners', 'how well known'], ['title', 'song name'], ['artist', 'artist'],
 ];
+// your own songs' lyrics, read once per playlist when you search them
+let ownRead = null; // { id, done, n, p, ly: Map(track -> lyrics) }
+function readOwnLyrics(pl) {
+  if (ownRead?.id === pl.id) return ownRead.p;
+  const me = ownRead = { id: pl.id, done: 0, n: pl.tracks.length, ly: new Map() };
+  me.p = Promise.all(pl.tracks.map(async t => {
+    const l = await lyrics(t.artists[0], t.title).catch(() => null), en = readable(l);
+    me.ly.set(t, { text: en || '', lang: l?.text && l.lang !== 'english' ? l.lang : null, song: en ? await readSong(en) : null });
+    me.done++; if (ownRead === me && !(me.done % 5)) paintOwnState();
+  }));
+  return me.p;
+}
+const paintOwnState = (extra = '') => {
+  const r = ownRead, busyNow = r && r.done < r.n;
+  $('#ownState').textContent = busyNow ? `Reading the lyrics of your songs, ${r.done} of ${r.n}. The first time takes a while; after that it's saved.` : extra || 'Finds songs on this playlist whose lyrics use your words or mean something close.';
+};
+let ownRun = 0;
+async function searchOwn() {
+  const pl = shownPl, ts = parseWords($('#ownKw').value), run = ++ownRun;
+  if (!pl || !ts.length) { $('#ownRes').innerHTML = ''; paintOwnState(); return }
+  busy('own', 'Reading your songs\' lyrics.'); paintOwnState();
+  try {
+    const [vecs] = await Promise.all([readWords(ts.map(t => t.raw)).catch(() => null), readOwnLyrics(pl)]);
+    if (run !== ownRun) return;
+    const found = [];
+    for (const t of pl.tracks) {
+      const s = { t, ly: ownRead.ly.get(t) };
+      if (!s.ly?.text) continue;
+      const exact = new Set(wordHits(ts, s.ly.text)), near = [];
+      let best = 0;
+      if (vecs && s.ly.song) for (const t of ts) {
+        if (exact.has(t.raw) || !vecs.get(t.raw)) continue;
+        const b = closest(s.ly.song, vecs.get(t.raw)); if (b.s >= ABOUT) { near.push([t.raw, b]); best = Math.max(best, b.s) }
+      }
+      if (exact.size || near.length) found.push({ s, exact: [...exact], near, score: exact.size + near.length * 0.8 + best });
+    }
+    found.sort((x, y) => y.score - x.score);
+    await Promise.all(found.slice(0, 60).flatMap(f => f.near.map(async n => { n[2] = await bestLine(n[1].part, vecs.get(n[0])) })));
+    if (run !== ownRun) return;
+    const read = pl.tracks.filter(t => ownRead.ly.get(t)?.text).length;
+    $('#ownRes').innerHTML = found.length ? `<ul class="ownres">${found.slice(0, 60).map(({ s, exact, near }) => {
+      const about = s.ly.song ? distinct(s.ly.song.labels).slice(0, 2).map(x => x[0]) : [];
+      return `<li><b>${esc(s.t.title)}</b> <span class="by">by ${esc(s.t.artists.join(', '))}</span>`
+        + (exact.length ? `<p>Mentions ${exact.map(x => `<em>${esc(x)}</em>`).join(', ')}.</p>` : '')
+        + near.slice(0, 2).map(([w, , line]) => `<p>Close to <em>${esc(w)}</em>: “${esc(clip(line || ''))}”.</p>`).join('')
+        + (about.length ? `<p class="by">About ${about.map(esc).join(about.some(x => / and /.test(x)) ? ', ' : ' and ')}${s.ly.lang ? ` (in ${cap(s.ly.lang)})` : ''}.</p>` : '') + `</li>`;
+    }).join('')}</ul>` : '';
+    paintOwnState(`${found.length ? `${found.length} of` : 'None of'} the ${read} songs whose lyrics were found ${found.length === 1 ? 'matches' : 'match'}. ${pl.tracks.length - read ? `${pl.tracks.length - read} had no lyrics to read or are instrumental.` : ''}`);
+  } finally { idle('own') }
+}
+{ let t; $('#ownKw').addEventListener('input', () => { clearTimeout(t); t = setTimeout(searchOwn, 700) }); $('#ownKw').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(t); searchOwn() } }) }
 function paintSongs(a) {
   const all = [...SONG_COLS, ...EXTRA_COLS], c = all.find(x => x.k === songSort.k);
   const cols = EXTRA_COLS.includes(c) ? [...SONG_COLS, c] : SONG_COLS;
@@ -1764,7 +1898,22 @@ function tagify(inp) {
   inp.focus = () => typer.focus();
   paint();
 }
-for (const id of ['vibes', 'lyrWords', 'kw']) tagify($('#' + id));
+for (const id of ['vibes', 'lyrWords', 'kw', 'ownKw']) tagify($('#' + id));
+
+// the library on every device you log in to spotify on (sync.js)
+function syncSoon() { sync.soon() }
+function pullLibrary() {
+  sync.pull(() => {
+    paintLib(); paintHelloRecent();
+    // kept songs for the open dig may have come from another device
+    if (model && !digging) {
+      try { const st = JSON.parse(localStorage.getItem(storeKey()) || 'null'); if (st?.keep) { keep = new Map(st.keep); nope = new Set(st.nope || []) } } catch { }
+      keptTab(); if (view === 'kept') renderKept();
+    }
+  }).catch(() => { });
+}
+addEventListener('focus', () => { if (sync.stale()) pullLibrary() });
+pullLibrary();
 
 paintSliders(); paintKeysToggle();
 checkKey();

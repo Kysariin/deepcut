@@ -29,14 +29,28 @@ function jsonp(url) {
 // through the shared cache when there is one. an answer from the service
 // itself (even an error) is final; the cache being unreachable or busy isn't
 const CACHED = new Set(['ws.audioscrobbler.com', 'api.deezer.com', 'api.reccobeats.com', 'lrclib.net', 'api.lyrics.ovh', 'music.apple.com']);
+// lookups made within a few milliseconds of each other go together, up to
+// 16 in one request (a dig makes hundreds). sent as plain text so the
+// browser doesn't first ask the cache whether it may
+const BATCH = 16;
+let waiting = [], timer = null;
+function flush() {
+  clearTimeout(timer); timer = null;
+  while (waiting.length) {
+    const batch = waiting.splice(0, BATCH);
+    fetch(CACHE_URL.replace(/\/$/, '') + '/batch', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ urls: batch.map(b => b.url) }) })
+      .then(r => r.ok ? r.json() : null, () => null)
+      .then(out => batch.forEach((b, i) => b.ok(out?.[i])), () => batch.forEach(b => b.ok(undefined)));
+  }
+}
 async function cacheGet(url) {
   if (!CACHED.has(new URL(url).host)) return undefined;
-  let r; try { r = await fetch(CACHE_URL + '?url=' + encodeURIComponent(url)) } catch { return undefined }
-  const t = await r.text();
+  const x = await new Promise(ok => { waiting.push({ url, ok }); if (waiting.length >= BATCH) flush(); else timer ??= setTimeout(flush, 12) });
+  if (!x) return undefined;
   // refused, busy, or the service didn't answer cloudflare (reccobeats sometimes won't): go direct
-  if (r.status === 403 || r.status >= 500 || (r.status === 429 && /slow down/.test(t))) return undefined;
-  if (!r.ok) throw new Error(`${new URL(url).host} said ${r.status}`);
-  return t;
+  if (x.s === 403 || x.s >= 500 || (x.s === 429 && /slow down/.test(x.t))) return undefined;
+  if (x.s < 200 || x.s >= 300) throw new Error(`${new URL(url).host} said ${x.s}`);
+  return x.t;
 }
 
 async function webGet(url, { fresh } = {}) {

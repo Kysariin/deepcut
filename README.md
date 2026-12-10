@@ -33,6 +33,10 @@ the mood words in the summary ("feels dreamy, ethereal") are the tags people put
 
 the site is just `src/` on github pages. spotify links there need you to log in with spotify, and spotify only shares playlists you own or collaborate on. deezer links and pasted lists work for anyone.
 
+## library
+
+every dig is in the library: down the left on a wide window, its own tab on a phone. search it by name, by what you started from, or by a song you kept. logged in to spotify, the library (with kept songs and settings) is the same on every device: the worker asks spotify whose login it is and keeps that account's library in cloudflare kv, under a hash of the account id.
+
 ## saving to spotify
 
 kept songs can be saved as a new spotify playlist, or added to the one you're digging from. needs a spotify app client id in `src/config.js`. setup steps go here later.
