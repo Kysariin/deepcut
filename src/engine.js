@@ -188,7 +188,16 @@ export async function gather(pl, client, onProgress = () => {}) {
     });
     if (t.artists[0]) have.add(trackKey(t.artists[0], t.title));
   }
-  const seedList = [...seeds.entries()].sort((a, b) => b[1].w - a[1].w).slice(0, 40);
+  // the strongest artists, then the rest spread across the playlist: a playlist
+  // with a few sides (rap, j-pop, house) shouldn't be read as only the side
+  // whose artists come up most often
+  const byWeight = [...seeds.entries()].sort((a, b) => b[1].w - a[1].w);
+  const spread = (n, head) => {
+    if (byWeight.length <= n) return byWeight;
+    const rest = byWeight.slice(head), step = rest.length / (n - head);
+    return [...byWeight.slice(0, head), ...Array.from({ length: n - head }, (_, i) => rest[Math.floor(i * step)])];
+  };
+  const seedList = spread(40, 16);
   // 40 songs, spread across the playlist rather than just its start
   const named = pl.tracks.filter(t => t.artists[0]), step = Math.max(1, named.length / 40);
   const seedTracks = Array.from({ length: Math.min(40, named.length) }, (_, i) => named[Math.floor(i * step)]);
@@ -205,9 +214,10 @@ export async function gather(pl, client, onProgress = () => {}) {
   // deezer's related artists only for the 20 strongest: it allows ~10 requests
   // a second, and last.fm already covers the rest
   const dzSeeds = new Set(seedList.slice(0, 20).map(([k]) => k));
-  // the playlist's sound (its tags) settles after the 24 strongest artists
-  const tagSeeds = new Set(seedList.slice(0, 24).map(([k]) => k));
-  let done = 0; const total = seedList.length + tagSeeds.size + dzSeeds.size + seedTracks.length;
+  // the playlist's sound: tags for up to 80 of its artists, spread the same way
+  const tagSeedList = spread(80, 16);
+  const artistTags = new Map(); // seed key -> tag -> weight
+  let done = 0; const total = seedList.length + tagSeedList.length + dzSeeds.size + seedTracks.length;
   const tick = label => onProgress(++done / total, label);
 
   const jobs = [], dzJobs = [];
@@ -216,14 +226,6 @@ export async function gather(pl, client, onProgress = () => {}) {
       for (const a of arr(d?.similarartists?.artist)) {
         const m = +a.match || 0; if (m <= 0) continue;
         const c = cand(a.name); c.lfm += m * s.w; credit(c, s.name, m * s.w);
-      }
-      tick(s.name);
-    }));
-    if (tagSeeds.has(key)) jobs.push(lfm('artist.gettoptags', { artist: s.name }).then(d => {
-      const tags = arr(d?.toptags?.tag).slice(0, 15);
-      for (const t of tags) {
-        const n = norm(t.name); if (!goodTag(n)) continue;
-        tagProfile.set(n, (tagProfile.get(n) || 0) + (+t.count || 0) / 100 * s.w);
       }
       tick(s.name);
     }));
@@ -237,6 +239,18 @@ export async function gather(pl, client, onProgress = () => {}) {
           c.dzFans = a.nb_fan; c.dzId = a.id; c.dzPic = a.picture_medium || '';
         });
       }
+      tick(s.name);
+    }));
+  }
+  for (const [key, s] of tagSeedList) {
+    jobs.push(lfm('artist.gettoptags', { artist: s.name }).then(d => {
+      const v = new Map();
+      for (const t of arr(d?.toptags?.tag).slice(0, 15)) {
+        const n = norm(t.name); if (!goodTag(n) || !(+t.count > 0)) continue;
+        v.set(n, +t.count / 100);
+        tagProfile.set(n, (tagProfile.get(n) || 0) + +t.count / 100 * s.w);
+      }
+      if (v.size) artistTags.set(key, v);
       tick(s.name);
     }));
   }
@@ -258,18 +272,106 @@ export async function gather(pl, client, onProgress = () => {}) {
   await Promise.race([Promise.all(dzJobs), new Promise(ok => setTimeout(ok, 2000))]);
 
   // second pass: listeners and tags for the strongest candidates
-  const pre = [...cands.values()].map(c => ({ c, b: base(c) })).sort((a, b) => b.b - a.b).slice(0, 110).map(x => x.c);
+  // the strongest 110, with each side of the playlist getting its share of
+  // them (a small side at least a sixth): otherwise the biggest side's
+  // candidates, with the most playlist artists behind them, fill the list
+  // (a list built from words is one blend of them, not sides)
+  const sides = pl.fromWords ? [] : findSides(artistTags, seeds);
+  const ranked = [...cands.values()].sort((a, b) => base(b) - base(a));
+  let pre = ranked.slice(0, 110);
+  if (sides.length) {
+    const viaSide = c => { const v = sides.map(() => 0); for (const [n, x] of c.via) { const i = sides.findIndex(sd => sd.keys.has(artistKey(n))); if (i >= 0) v[i] += x } return v.indexOf(Math.max(...v)) };
+    const picked = new Set();
+    sides.forEach((sd, i) => ranked.filter(c => viaSide(c) === i).slice(0, Math.round(110 * Math.max(1 / 6, sd.share))).forEach(c => picked.add(c)));
+    for (const c of ranked) { if (picked.size >= 110) break; picked.add(c) }
+    pre = [...picked];
+  }
   let d2 = 0;
   await Promise.all(pre.map(c => artistInfo(lfm, c).then(() => onProgress(++d2 / pre.length, c.name, 2))));
 
   await collabs(lfm, pre, seeds);
 
-  // normalise the seed tag profile to unit length
-  const top = [...tagProfile.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40);
-  const len = Math.hypot(...top.map(t => t[1])) || 1;
-  const profile = new Map(top.map(([t, v]) => [t, v / len]));
+  const profile = unitTop(tagProfile);
+  return { playlist: pl, seeds, have, cands: pre, profile, sides };
+}
 
-  return { playlist: pl, seeds, have, cands: pre, profile };
+// a tag profile cut to its top 40, at unit length
+function unitTop(m) {
+  const top = [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40);
+  const len = Math.hypot(...top.map(t => t[1])) || 1;
+  return new Map(top.map(([t, v]) => [t, v / len]));
+}
+
+// the playlist's sides: its artists grouped by how alike their tags are (the
+// two closest groups merge until none are much alike), then every group with at
+// least a twelfth of the playlist (and three artists), or a twentieth with
+// five artists or more, is a side, up to four. smaller groups join the
+// side they're closest to. one side is the usual answer
+function findSides(artistTags, seeds) {
+  const dot = (a, b) => { let d = 0; for (const [t, x] of a) d += x * (b.get(t) || 0); return d };
+  const add = (m, o) => { for (const [t, x] of o) m.set(t, (m.get(t) || 0) + x) };
+  const merge = (a, b) => { a.keys.push(...b.keys); a.w += b.w; add(a.vec, b.vec); add(a.iv, b.iv); a.u = unitTop(a.iv) };
+  // grouping looks past tags most of the playlist shares ("pop", "electronic"),
+  // which would otherwise tie j-pop to house: a tag counts less the more of the
+  // playlist's artists have it. the sides' own profiles keep every tag as is
+  const df = new Map(), N = artistTags.size;
+  for (const v of artistTags.values()) for (const t of v.keys()) df.set(t, (df.get(t) || 0) + 1);
+  const idf = t => Math.log(1 + N / df.get(t));
+  let groups = [...artistTags].map(([k, v]) => {
+    const w = seeds.get(k)?.w || 1;
+    const vec = new Map([...v].map(([t, x]) => [t, x * w])), iv = new Map([...v].map(([t, x]) => [t, x * w * idf(t)]));
+    return { keys: [k], w, vec, iv, u: unitTop(iv) };
+  });
+  while (groups.length > 1) {
+    let best = 0.3, bi = -1, bj = -1;
+    for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
+      const s = dot(groups[i].u, groups[j].u); if (s > best) { best = s; bi = i; bj = j }
+    }
+    if (bi < 0) break;
+    const a = groups[bi], b = groups[bj];
+    groups = groups.filter((_, i) => i !== bi && i !== bj);
+    merge(a, b); groups.push(a);
+  }
+  const all = groups.reduce((n, g) => n + g.w, 0) || 1;
+  // then small groups (j-rock next to j-pop, techno next to house) join the
+  // group they're closest to, if they're at all alike, smallest first
+  for (let again = true; again;) {
+    again = false;
+    for (const g of [...groups].sort((a, b) => a.w - b.w)) {
+      if (g.w / all >= 0.08) continue;
+      let to = null, best = 0.2;
+      for (const o of groups) if (o !== g) { const s = dot(g.u, o.u); if (s > best) { best = s; to = o } }
+      if (to) { merge(to, g); groups = groups.filter(x => x !== g); again = true; break }
+    }
+  }
+  groups.sort((a, b) => b.w - a.w);
+  let sides = groups.filter(g => g.w / all >= 0.08 && g.keys.length >= 3 || g.w / all >= 0.05 && g.keys.length >= 5).slice(0, 4);
+  if (sides.length < 2) return [];
+  for (const g of groups) if (!sides.includes(g)) {
+    const to = sides.reduce((x, s) => dot(g.u, s.u) > dot(g.u, x.u) ? s : x);
+    merge(to, g);
+  }
+  const total = sides.reduce((n, g) => n + g.w, 0);
+  sides = sides.map(g => ({ keys: new Set(g.keys), share: g.w / total, profile: unitTop(g.vec) }));
+  // each side named by the tags that are most its own, among ones at least two
+  // of its artists have (one artist's "slovenian" doesn't name a side)
+  for (const sd of sides) {
+    const n = t => [...sd.keys].filter(k => artistTags.get(k)?.has(t)).length;
+    const own = [...sd.profile].filter(([t]) => n(t) >= Math.min(2, sd.keys.size)).map(([t, x]) => [t, x - Math.max(0, ...sides.filter(o => o !== sd).map(o => o.profile.get(t) || 0))]);
+    sd.name = own.sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]);
+  }
+  return sides;
+}
+
+// which side a candidate belongs to: the sides of the playlist artists that led
+// to it, and how its tags compare with each side's
+function sideOf(model, c) {
+  const { sides } = model; if (!sides?.length) return 0;
+  const via = sides.map(() => 0); let sum = 0;
+  for (const [name, x] of c.via) { const i = sides.findIndex(sd => sd.keys.has(artistKey(name))); if (i >= 0) { via[i] += x; sum += x } }
+  let bi = 0, bs = -1;
+  sides.forEach((sd, i) => { const s = (sum ? 0.6 * via[i] / sum : 0) + tagSim(sd.profile, c.tags); if (s > bs) { bs = s; bi = i } });
+  return bi;
 }
 
 // listeners, tags and link for a candidate. last.fm's autocorrect fixes case
@@ -322,14 +424,18 @@ function tagSim(profile, tags) {
  * opts.lyrics 0..1   how much lyric themes count, using opts.themeOf(c) -> 0..1 or null
  */
 export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), newOnly = true, lyrics = 0, themeOf = () => null, wordsOf = () => null, mix = 0, mixOf = () => null } = {}) {
-  const { cands, profile } = model;
+  const { cands } = model;
+  const sides = model.sides?.length ? model.sides : [{ profile: model.profile, share: 1 }];
   // tags of kept artists pull, tags of dismissed ones push
   const fb = new Map();
   for (const c of cands) {
     const s = keep.has(c.key) ? 1 : nope.has(c.key) ? -1 : 0; if (!s || !c.tags) continue;
     tagVec(c.tags).forEach((w, t) => fb.set(t, (fb.get(t) || 0) + s * w));
   }
-  const maxBase = Math.max(...cands.map(base), 1e-9);
+  // each side's picks measured against that side's own: a playlist's smaller
+  // side has fewer artists pointing at its picks, which isn't a reason to bury them
+  for (const c of cands) c.side = sideOf(model, c);
+  const maxBase = sides.map((_, i) => Math.max(...cands.filter(c => c.side === i).map(base), 1e-9));
   // lyric match is relative: a pick is pushed up or down by how it compares
   // with the other picks whose lyrics were found
   const sims = cands.map(themeOf).filter(x => x != null);
@@ -340,7 +446,8 @@ export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), n
     if (nope.has(c.key)) continue;
     // how strongly similar it is. toward either end of the slider this counts
     // for less, so being as obscure (or as known) as asked can win
-    const b = Math.pow(base(c) / maxBase, 0.5 - 0.3 * Math.abs(niche - 0.5) * 2);
+    const profile = sides[c.side].profile;
+    const b = Math.pow(base(c) / maxBase[c.side], 0.5 - 0.3 * Math.abs(niche - 0.5) * 2);
     const ts = tagSim(profile, c.tags);
     // an artist tagged nothing like the playlist (a musical cast that last.fm
     // links to a pop song on it) drops well down, however obscure it is
@@ -369,10 +476,25 @@ export function rank(model, { niche = 0.5, keep = new Set(), nope = new Set(), n
     const g = mix ? mixOf(c) : undefined;
     const mixMult = !mix ? 1 : g === 'clean' ? 1 + 1.5 * mix : g === 'close' ? 1 + 0.3 * mix : g === 'jump' ? 1 - 0.6 * mix : 1 - 0.25 * mix;
     const score = b * tagMult * nicheMult * fbMult * lyrMult * wordMult * mixMult * (keep.has(c.key) ? 100 : 1);
-    rows.push({ c, score, ts, listeners: lis, kept: keep.has(c.key) });
+    rows.push({ c, score, ts, listeners: lis, kept: keep.has(c.key), side: c.side });
   }
   rows.sort((a, b) => b.score - a.score);
-  return rows.map(r => ({ ...r, why: explain(r.c, profile) }));
+  return spreadSides(rows, sides).map(r => ({ ...r, why: explain(r.c, sides[r.side].profile) }));
+}
+
+// with more than one side, the order takes turns between them, each about as
+// often as it shows up on the playlist (a small side at least one in six).
+// kept picks stay at the top
+function spreadSides(rows, sides) {
+  if (sides.length < 2) return rows;
+  const kept = rows.filter(r => r.kept), q = sides.map((_, i) => rows.filter(r => !r.kept && r.side === i));
+  const share = sides.map(sd => Math.max(1 / 6, sd.share)), got = sides.map(() => 0), out = [...kept];
+  for (let n = 0, left = rows.length - kept.length; n < left; n++) {
+    let bi = -1, bd = -Infinity;
+    q.forEach((l, i) => { if (!l.length) return; const d = share[i] * (n + 1) - got[i]; if (d > bd) { bd = d; bi = i } });
+    out.push(q[bi].shift()); got[bi]++;
+  }
+  return out;
 }
 
 function explain(c, profile) {

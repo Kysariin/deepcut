@@ -616,11 +616,14 @@ function showPlaylist(pl) {
   $('#rows').innerHTML = ''; $('#more').hidden = true; $('#resort').hidden = true;
 }
 
-// one line under the name: the top three tags, then the top three lyric themes once they're read
+// one line under the name: its sound (each side of it, if it has a few), then
+// the top three lyric themes once they're read
+const sideText = sd => `${sd.name.join(', ')} (${Math.round(sd.share * 100)}%)`;
 function paintSummary() {
-  const tags = model ? [...model.profile.keys()].slice(0, 3) : [];
+  const sides = model?.sides || [];
+  const sound = sides.length > 1 ? sides.map(sideText).join(' · ') : model ? [...model.profile.keys()].slice(0, 3).join(', ') : '';
   const p = lyrProfile, ok = p && p.count >= 4 && p.top.length;
-  $('#plsum').textContent = (tags.length ? tags.join(', ') + '.' : '') + (ok ? ` lyrics about ${p.top.slice(0, 3).join(', ')}.` : '');
+  $('#plsum').textContent = (sound ? sound + '.' : '') + (ok ? ` lyrics about ${p.top.slice(0, 3).join(', ')}.` : '');
 }
 // the link field holds the top of the screen only until a playlist loads; "new playlist" brings it back
 $('#form').addEventListener('keydown', e => { if (e.key === 'Escape' && model) go('picks') });
