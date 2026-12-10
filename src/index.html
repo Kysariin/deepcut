@@ -540,7 +540,7 @@ import * as sync from './sync.js';
 const $ = s => document.querySelector(s);
 import { get, api, mode, translate } from './net.js';
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
-import { cacheClear } from './cache.js';
+import { cacheClear, cacheGet, cacheSet } from './cache.js';
 import { analyze, moodOf, yearsOf, knownOf } from './analyze.js';
 import * as spotify from './spotify.js';
 // this page is also where spotify's login window lands; that copy just hands the code back
@@ -681,26 +681,42 @@ for (const t of TRIES) {
 }
 let pendingNiche = null;
 
-let digging = false;
+// a dig in progress. starting another (or opening one from the library)
+// takes over: the old one stops asking for anything new and its answer is dropped
+let digging = false, digRun = 0;
+const stopDig = () => { digRun++; digging = false; prog(null) };
+// the client for one dig: once a newer dig starts, it answers nothing
+// instead of asking (what's already on its way still arrives)
+const forRun = (cl, run) => {
+  const off = () => run !== digRun, wrap = f => (...a) => off() ? Promise.resolve(null) : f(...a);
+  const c = { ...cl, lfm: wrap(cl.lfm), dz: wrap(cl.dz), json: wrap(cl.json) };
+  c.low = { ...c, dz: wrap(cl.low.dz) };
+  return c;
+};
 $('#form').onsubmit = async e => {
-  e.preventDefault(); if (digging) return;
+  e.preventDefault();
   if (!hasKey) { showKey(true); return }
   const st = readStart(), src = sourceOf(st);
   if (!src) { status(st.mode === 'pl' ? (st.link ? "That doesn't look like a Spotify, Apple Music or Deezer playlist link." : 'Paste a playlist link first.') : 'Type a genre or a vibe, or add a song.', true); return }
-  digging = true; $('#dig').disabled = true; prog(0.02); status('Reading the playlist.');
+  const run = ++digRun, mine = () => run === digRun;
+  digging = true; prog(0.02); status('Reading the playlist.');
   try {
     // on the web spotify's own api reads the playlist (yours only); the app and preview read the public page
     const pl = src.kind === 'spotify' && mode === 'web' ? await spotify.loadSpotify(src) : await loadPlaylist(src, get);
+    if (!mine()) return;
     localStorage.setItem('deepcut:start', JSON.stringify(st));
     const was = editing; setEditing(null);
     remember(pl, st, was); showPlaylist(pl); curSt = st;
     // your songs' keys start now, at low priority: deezer is free while last.fm works
     if (keysOn()) loadKeys(pl).catch(() => { });
     status('Asking Last.fm and Deezer who sounds close.');
-    model = await gather(pl, client, (f, label, phase) => {
+    const m = await gather(pl, forRun(client, run), (f, label, phase) => {
+      if (!mine()) return;
       prog(phase === 2 ? 0.75 + f * 0.25 : 0.05 + f * 0.7);
       status(phase === 2 ? `Checking ${label}.` : `Looking around ${label}.`);
     });
+    if (!mine()) return;
+    model = m;
     const fresh = !localStorage.getItem(storeKey());
     restore();
     if (st.lyr) { $('#kw').value = st.lyr; terms = parseWords(st.lyr) }
@@ -716,8 +732,8 @@ $('#form').onsubmit = async e => {
     prog(null); status(pl.loose?.length ? `Last.fm doesn't know ${pl.loose.map(w => `“${w}”`).join(', ')} as a genre or vibe, so ${pl.loose.length > 1 ? 'they were' : 'it was'} left out. To look for ${pl.loose.length > 1 ? 'them' : 'it'} in lyrics, add ${pl.loose.length > 1 ? 'them' : 'it'} under lyrics about.` : '');
     // lyrics read in the background, so a new dig can start any time
     if ($('#lyrOn').checked) loadLyrics().catch(oops);
-  } catch (err) { oops(err) }
-  finally { digging = false; $('#dig').disabled = false; prog(null) }
+  } catch (err) { if (mine()) oops(err) }
+  finally { if (mine()) { digging = false; prog(null) } }
 };
 
 let shownPl = null;
@@ -738,6 +754,7 @@ function paintVibes() {
     : `<p class="note">Listeners on Last.fm rarely tag these songs with moods, only genres.</p>`;
 }
 function showPlaylist(pl) {
+  flushDig();
   shownPl = pl;
   moveFrom = null; $('#nicheDelta').textContent = ''; $('#lyrDelta').textContent = ''; $('#mixDelta').textContent = '';
   $('#needkey').hidden = true; go('picks');
@@ -998,7 +1015,7 @@ function rerank(reset) {
   if (!model) return;
   if (reset) shown = PAGE;
   rows = ranked();
-  render(); save();
+  render(); save(); saveDigSoon();
 }
 function render() {
   const box = $('#rows'); box.innerHTML = '';
@@ -1324,9 +1341,43 @@ function remember(pl, st, was) {
 const ago = t => { const m = (Date.now() - t) / 6e4, n = (x, w) => `${x} ${w}${x === 1 ? '' : 's'} ago`; return m < 2 ? 'just now' : m < 60 ? n(Math.round(m), 'minute') : m < 1440 ? n(Math.round(m / 60), 'hour') : m < 2880 ? 'yesterday' : n(Math.round(m / 1440), 'day') };
 const keptIn = id => { try { return JSON.parse(localStorage.getItem('deepcut:' + id) || 'null')?.keep?.length || 0 } catch { return 0 } };
 const metaOf = r => [r.words ? 'from genres & vibes' : `${r.n} tracks`, keptIn(r.id) && `${keptIn(r.id)} kept`, ago(r.at)].filter(Boolean).join(' · ');
-function reopen(r) {
-  if (model?.playlist.id === r.id) return go('picks');
-  fillStart(r.st); $('#form').requestSubmit();
+async function reopen(r) {
+  if (model?.playlist.id === r.id && !digging) return go('picks');
+  const run = ++digRun;
+  const snap = await loadDig(r.id);
+  if (run !== digRun) return;
+  if (snap) openSaved(r, snap); else { fillStart(r.st); $('#form').requestSubmit() }
+}
+// each dig's picks, kept on this device, so opening it again from the library
+// shows the same songs in the same order without asking anyone again. digging
+// it again (from the form) is what fetches fresh ones
+const DIG_TTL = 60 * 864e5;
+const loadDig = id => cacheGet('dig1:' + id).catch(() => undefined);
+let digT = null, digSave = null;
+function saveDigSoon() {
+  const m = model; if (!m) return;
+  clearTimeout(digT);
+  digSave = () => { digSave = null; cacheSet('dig1:' + m.playlist.id, { model: m, lyrProfile, plFeat, order: rows.map(r => r.c.key), shown, lyrOn: $('#lyrOn').checked }, DIG_TTL) };
+  digT = setTimeout(() => digSave?.(), 1500);
+}
+// before the dig on screen changes: its last changes, now
+const flushDig = () => { clearTimeout(digT); digSave?.() };
+function openSaved(r, snap) {
+  digging = false; prog(null); status('');
+  const pl = snap.model.playlist;
+  fillStart(r.st); setEditing(null); localStorage.setItem('deepcut:start', JSON.stringify(r.st));
+  remember(pl, r.st); showPlaylist(pl); curSt = r.st;
+  model = snap.model; lyrProfile = snap.lyrProfile || null; plFeat = snap.plFeat || [];
+  restore();
+  if (lyrProfile && snap.lyrOn) $('#lyrOn').checked = true;
+  paintSliders(); paintSorts(); paintKeys(); updateLyrics();
+  if (keysOn() && !plFeat.length) loadKeys(pl).catch(() => { });
+  // the order it was left in
+  shown = snap.shown || PAGE;
+  const at = new Map(snap.order.map((k, i) => [k, i]));
+  rows = ranked().map((x, i) => [at.get(x.c.key) ?? 1e6 + i, x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  render(); go('picks');
+  if (terms.length) loadTermVecs();
 }
 // a dig's words, for finding it again: its name, what it was started from,
 // and the songs kept from it

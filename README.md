@@ -35,7 +35,7 @@ the site is just `src/` on github pages. spotify links there need you to log in 
 
 ## library
 
-every dig is in the library: down the left on a wide window, its own tab on a phone. search it by name, by what you started from, or by a song you kept. logged in to spotify, the library (with kept songs and settings) is the same on every device: the worker asks spotify whose login it is and keeps that account's library in cloudflare kv, under a hash of the account id.
+every dig is in the library: down the left on a wide window, its own tab on a phone. search it by name, by what you started from, or by a song you kept. opening a dig from it shows the same picks in the same order, straight away and without asking anyone again (they're kept on the device for 60 days; digging it again from the form fetches fresh ones). starting another dig, or opening one, while one is still loading drops the one that was loading. logged in to spotify, the library (with kept songs and settings) is the same on every device: the worker asks spotify whose login it is and keeps that account's library in cloudflare kv, under a hash of the account id.
 
 ## saving to spotify
 
