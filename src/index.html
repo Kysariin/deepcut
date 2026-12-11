@@ -2161,7 +2161,15 @@
         deepen,
         norm,
       } from './engine.js';
-      import { makeLyrics, playlistThemes, themeMatch, parseWords, wordHits, readable } from './themes.js';
+      import {
+        makeLyrics,
+        playlistThemes,
+        themeMatch,
+        parseWords,
+        wordHits,
+        readable,
+        PL_SAMPLE,
+      } from './themes.js';
       import {
         readSong,
         readWords,
@@ -4902,7 +4910,7 @@
         ['title', 'song name'],
         ['artist', 'artist'],
       ];
-      // your own songs' lyrics, read once per playlist when you search them
+      // your own songs' lyrics, all of them, read once per playlist when you search them
       let ownRead = null; // { id, done, n, p, ly: Map(track -> lyrics) }
       function readOwnLyrics(pl) {
         if (ownRead?.id === pl.id) return ownRead.p;
@@ -4926,7 +4934,10 @@
         const r = ownRead,
           busyNow = r && r.done < r.n;
         $('#ownState').textContent = busyNow
-          ? `Reading the lyrics of your songs, ${r.done} of ${r.n}. The first time takes a while; after that it's saved.`
+          ? `Reading the lyrics of all ${r.n} songs ${onPl()}, ${r.done} so far. ` +
+            (lyrProfile
+              ? `The picks only needed ${Math.min(PL_SAMPLE, r.n)} of them, so the rest take a moment. After this they're saved.`
+              : `With lyrics off, the picks haven't read any of them yet. After this they're saved.`)
           : extra || 'Finds songs on this playlist whose lyrics use your words or mean something close.';
       };
       let ownRun = 0;

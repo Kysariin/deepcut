@@ -331,13 +331,17 @@ export function makeLyrics(get, store = globalThis.localStorage, translate = nul
 // out of the words shown (they still count in the matching)
 const RUDE = /^(nigg|fuck|shit|bitch|fag|puss|dick|hoe|cunt|motherf)/;
 
+// 24 songs spread across the playlist are enough to tell what it's about,
+// and lrclib only takes a few requests a second
+export const PL_SAMPLE = 24;
 export async function playlistThemes(pl, lyrics, onProgress = () => {}) {
   let done = 0;
-  // 24 songs spread across the playlist are enough to tell what it's about,
-  // and lrclib only takes a few requests a second
   const named = pl.tracks.filter(t => t.artists[0]),
-    step = Math.max(1, named.length / 24);
-  const sample = Array.from({ length: Math.min(24, named.length) }, (_, i) => named[Math.floor(i * step)]);
+    step = Math.max(1, named.length / PL_SAMPLE);
+  const sample = Array.from(
+    { length: Math.min(PL_SAMPLE, named.length) },
+    (_, i) => named[Math.floor(i * step)]
+  );
   const docs = (
     await Promise.all(
       sample.map(async t => {
