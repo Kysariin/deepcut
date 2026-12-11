@@ -784,6 +784,7 @@
         display: block;
       }
       .why .also {
+        cursor: pointer;
         color: inherit;
         text-decoration: underline dotted;
         text-underline-offset: 3px;
@@ -3221,17 +3222,27 @@
       // Kidneythieves, plus 3 more on your playlist." a list made from genres or
       // vibes isn't a playlist of yours, so it's "the starting list" there
       const fromWords = () => !!(model?.playlist || shownPl)?.fromWords;
-      // "3 more": hover for the names, click to spell them out
+      // "3 more": hover for the names, click to spell them out, click again to fold them back
       const moreOf = xs =>
-        `<button class="also" title="${esc(xs.join(' · '))}" data-names="${esc(JSON.stringify(xs))}">${xs.length} more</button>`;
+        `<span class="also" role="button" tabindex="0" aria-expanded="false" title="${esc(xs.join(' · '))}" data-names="${esc(JSON.stringify(xs))}">${xs.length} more</span>`;
+      // a span, not a button, so the names wrap with the sentence when they're open
+      const toggleAlso = b => {
+        const names = JSON.parse(b.dataset.names),
+          open = b.getAttribute('aria-expanded') !== 'true';
+        b.setAttribute('aria-expanded', open);
+        b.textContent = open ? andList(names) : `${names.length} more`;
+        b.title = open ? 'show fewer' : names.join(' · ');
+      };
       document.addEventListener('click', e => {
-        const b = e.target.closest('button.also');
-        if (b)
-          b.replaceWith(
-            Object.assign(document.createElement('span'), {
-              textContent: andList(JSON.parse(b.dataset.names)),
-            })
-          );
+        const b = e.target.closest('.also');
+        if (b) toggleAlso(b);
+      });
+      document.addEventListener('keydown', e => {
+        const b = e.target.closest?.('.also');
+        if (b && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          toggleAlso(b);
+        }
       });
       const plNoun = () => (fromWords() ? 'the starting list' : 'your playlist');
       const onPl = () => (fromWords() ? 'in the starting list' : 'on your playlist');
