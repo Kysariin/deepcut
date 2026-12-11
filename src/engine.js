@@ -1330,7 +1330,13 @@ function spreadSides(rows, sides) {
 function explain(c, profile) {
   const via = [...c.via.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
   const shared = (c.tags || []).filter(t => profile.has(t)).slice(0, 3);
-  return { top: via.slice(0, 2), more: Math.max(0, via.length - 2), shared, viaCount: via.length };
+  return {
+    top: via.slice(0, 2),
+    more: Math.max(0, via.length - 2),
+    rest: via.slice(2),
+    shared,
+    viaCount: via.length,
+  };
 }
 
 /* ---------- going deeper ---------- */

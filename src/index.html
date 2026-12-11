@@ -783,6 +783,14 @@
       .why .ln {
         display: block;
       }
+      .why .also {
+        color: inherit;
+        text-decoration: underline dotted;
+        text-underline-offset: 3px;
+      }
+      .why .also:hover {
+        color: var(--ink);
+      }
       .why .ln:first-child {
         color: var(--dim);
       }
@@ -2795,7 +2803,7 @@
         if (!plFeat.length) return lab;
         const w = plFeat.filter(p => mixes(f, p)).map(p => p.title);
         if (w.length)
-          return `${lab} · mixes with <em>${esc(w[0])}</em>${w.length > 1 ? ` and ${w.length - 1} more` : ''}`;
+          return `${lab} · mixes with <em>${esc(w[0])}</em>${w.length > 1 ? ` and ${moreOf(w.slice(1))}` : ''}`;
         // nothing mixes cleanly: name the closest song on the playlist
         const near = plFeat
           .map(p => [distance(f, p), p])
@@ -3213,6 +3221,18 @@
       // Kidneythieves, plus 3 more on your playlist." a list made from genres or
       // vibes isn't a playlist of yours, so it's "the starting list" there
       const fromWords = () => !!(model?.playlist || shownPl)?.fromWords;
+      // "3 more": hover for the names, click to spell them out
+      const moreOf = xs =>
+        `<button class="also" title="${esc(xs.join(' · '))}" data-names="${esc(JSON.stringify(xs))}">${xs.length} more</button>`;
+      document.addEventListener('click', e => {
+        const b = e.target.closest('button.also');
+        if (b)
+          b.replaceWith(
+            Object.assign(document.createElement('span'), {
+              textContent: andList(JSON.parse(b.dataset.names)),
+            })
+          );
+      });
       const plNoun = () => (fromWords() ? 'the starting list' : 'your playlist');
       const onPl = () => (fromWords() ? 'in the starting list' : 'on your playlist');
       // the lines under a pick: facts, who it's for, lyrics, key and tempo
@@ -3236,7 +3256,7 @@
         const fans = top.length ? andList(top.map(x => `<em>${esc(x)}</em>`)) : '';
         lines.push(
           fans
-            ? `For fans of ${fans}${w.more ? `, plus ${w.more} more ${onPl()}` : ''}.`
+            ? `For fans of ${fans}${w.rest?.length ? `, plus ${moreOf(w.rest)} ${onPl()}` : ''}.`
             : `For fans of the artists ${onPl()}.`
         );
         const L = lyricsOn() && c.lyr && c.lyr.title === c.pick?.title ? c.lyr.match : null;
