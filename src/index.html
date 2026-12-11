@@ -99,7 +99,10 @@ a{color:inherit;text-decoration:none}
 .head h2 input{font:inherit;color:inherit;background:transparent;border:0;border-bottom:1px solid var(--deep);outline:0;padding:0;width:min(100%,22ch);user-select:text}
 .editnote{font-size:14px;color:var(--body);margin:0}
 .editnote button{color:var(--iris);margin-left:6px}
-.sum{margin:0;font-size:14px;line-height:1.5;color:var(--body)}
+.facts{margin:2px 0 0;display:grid;gap:2px;font-size:14px;line-height:1.5}
+.facts div{display:flex;gap:12px}
+.facts dt{flex:0 0 64px;color:var(--muted)}
+.facts dd{margin:0;color:var(--body)}
 .tab{font-size:14px;color:var(--muted);padding:4px 0;white-space:nowrap}
 .tab:hover{color:var(--ink)}
 .tab[aria-pressed=true]{color:var(--iris)}
@@ -155,6 +158,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .why{font-size:14px;color:var(--muted);line-height:1.5}
 .why em{font-style:normal;color:inherit}
 .why .ln{display:block}
+.why .ln:first-child{color:var(--dim)}
+.why .ln:nth-child(2){color:var(--body)}
 .acts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:3px;align-items:center;font-size:14px}
 .act{color:var(--muted);padding:2px 0}
 .act:hover{color:var(--iris)}
@@ -432,7 +437,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
         <img id="cover" alt="" hidden>
         <div class="plt">
           <div class="pltop"><h2 id="plname"></h2><span class="n" id="plcount"></span><span class="hacts"><button class="hact" id="rename">rename</button><button class="hact" id="editSearch">change the search</button></span></div>
-          <p class="sum" id="plsum"></p>
+          <dl class="facts" id="plsum"></dl>
         </div>
       </div>
       <div id="picksView">
@@ -539,10 +544,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 <audio id="audio" preload="none"></audio>
 
 <script type="module">
-import { parseSource, loadPlaylist, makeClient, gather, rank, pickTrack, lookupTrack, trackKey, songReach, aimListeners, deepen } from './engine.js';
+import { parseSource, loadPlaylist, makeClient, gather, rank, pickTrack, lookupTrack, trackKey, songReach, aimListeners, deepen, norm } from './engine.js';
 import { makeLyrics, playlistThemes, themeMatch, parseWords, wordHits, readable } from './themes.js';
 import { readSong, readWords, profile as meaningProfile, closest, bestLine, distinct, cos, ABOUT } from './meaning.js';
-import { vibesOf } from './vibes.js';
+import { vibesOf, genreMoods } from './vibes.js';
 import { features, featureBatcher, mixes, keysMix, tempoMix, label, distance } from './mix.js';
 import { heard } from './listen.js';
 import * as sync from './sync.js';
@@ -748,20 +753,34 @@ $('#form').onsubmit = async e => {
 
 let shownPl = null;
 // the moods listeners tag the playlist's songs with on last.fm, when they do
-let plVibes = null; // { id, tags, read, of }
+const NO_VIBES = { moods: [], moments: [], read: 0, of: 0 };
+let plVibes = null; // { id, moods, moments, read, of }
 async function loadVibes(pl) {
-  plVibes = { id: pl.id, tags: [], read: 0, of: 0, loading: true }; paintVibes();
+  plVibes = { id: pl.id, ...NO_VIBES, loading: true }; paintVibes();
   const v = await vibesOf(pl, client).catch(() => null);
   if (plVibes?.id !== pl.id) return;
-  plVibes = { id: pl.id, ...(v || { tags: [], read: 0, of: 0 }) }; paintVibes(); paintSummary();
+  plVibes = { id: pl.id, ...(v || NO_VIBES) }; paintVibes(); paintSummary();
 }
-const vibeWords = () => plVibes?.id === shownPl?.id && plVibes.read >= 4 ? plVibes.tags.filter(([, n]) => n >= Math.max(2, plVibes.read * 0.1)).slice(0, 4).map(x => x[0]) : [];
+// moods (or times to play it) at least a tenth of the songs checked are tagged with
+const vibeList = (k, n) => plVibes?.id === shownPl?.id && plVibes.read >= 4 ? (plVibes[k] || []).filter(([, c]) => c >= Math.max(2, plVibes.read * 0.1)).slice(0, n).map(x => x[0]) : [];
+const vibeWords = () => vibeList('moods', 4), momentWords = () => vibeList('moments', 2);
+// the mood line: what listeners tag, or (when they tag fewer than two moods,
+// as with most darkwave) the moods its genres usually carry
+const moodsFromGenres = () => model ? genreMoods(model.profile) : [];
+function moodWords() {
+  const tagged = vibeWords();
+  if (tagged.length >= 2) return tagged.slice(0, 3);
+  return [...new Set([...tagged, ...moodsFromGenres()])].slice(0, 3);
+}
+const andList = xs => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs.join('');
 function paintVibes() {
   const v = plVibes, el = $('#aVibes'); if (!el) return;
-  const w = vibeWords();
-  el.innerHTML = !v || v.loading ? '' : w.length
-    ? `<p>Listeners on Last.fm tag these songs <em>${w.map(esc).join('</em>, <em>')}</em>.</p><p class="note">Out of ${v.read} songs checked, from each song's tags and its artist's.</p>`
-    : `<p class="note">Listeners on Last.fm rarely tag these songs with moods, only genres.</p>`;
+  const w = vibeWords(), m = momentWords();
+  el.innerHTML = !v || v.loading ? '' : w.length || m.length
+    ? (w.length ? `<p>Listeners call these songs <em>${andList(w.map(esc))}</em>.</p>` : '')
+      + (m.length ? `<p>They tag them for <em>${andList(m.map(esc))}</em>.</p>` : '')
+      + `<p class="note">From the Last.fm tags on ${v.read} of its songs and their artists. Only mood words count, not genres.</p>`
+    : `<p class="note">Listeners on Last.fm tag these songs with genres, not moods.${moodsFromGenres().length ? ` Its genres usually read as <em>${andList(moodsFromGenres().map(esc))}</em>.` : ''}</p>`;
 }
 function showPlaylist(pl) {
   flushDig();
@@ -776,17 +795,28 @@ function showPlaylist(pl) {
   $('#rows').innerHTML = ''; $('#more').hidden = true; $('#resort').hidden = true;
 }
 
-// one line under the name: its sound (each side of it, if it has a few), then
-// the top three lyric themes once they're read
-const sideText = sd => `${sd.name.join(', ')} (${Math.round(sd.share * 100)}%)`;
-function paintSummary() {
+// a few labelled facts under the name, the way a record shop card reads:
+// sound, mood, when it's for, what the lyrics are about. each shows once it's known
+function soundText() {
   const sides = model?.sides || [];
-  const sound = sides.length > 1 ? sides.map(sideText).join(' · ') : model ? [...model.profile.keys()].slice(0, 3).join(', ') : '';
+  if (sides.length < 2) return model ? andList([...model.profile.keys()].slice(0, 3)) : '';
+  // the biggest side first, the rest as "with some ..."
+  const [main, ...rest] = sides;
+  return andList(main.name) + (rest.length ? `, with some ${andList(rest.map(sd => sd.name[0]))}` : '');
+}
+function paintSummary() {
   const p = lyrProfile, about = lyrThemes(p).slice(0, 3).map(x => x[0]), ok = p && p.count >= 4 && about.length;
-  // vibes last.fm knows too little about, and the genres they were read as
+  // words last.fm knows too little about, and the genres they were searched as
   const read = (model?.playlist || shownPl)?.read || [];
-  const readText = read.map(r => `“${r.word}” as ${r.as.join(', ')}`).join('; ');
-  $('#plsum').textContent = (readText ? `Read ${readText}. ` : '') + (sound ? sound + '.' : '') + (vibeWords().length ? ` Feels ${vibeWords().slice(0, 3).join(', ')}.` : '') + (ok ? ` Lyrics about ${about.join(', ')}.` : '');
+  const facts = [
+    ['sound', soundText()],
+    ['mood', andList(moodWords())],
+    ['for', andList(momentWords())],
+    ['lyrics', ok && `about ${andList(about)}`],
+    ['searched', read.map(r => `“${r.word}” as ${andList(r.as.slice(0, 3))}`).join('; ')],
+  ].filter(f => f[1]);
+  $('#plsum').innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+  paintVibes();
 }
 // the link field holds the top of the screen only until a playlist loads; "new playlist" brings it back
 $('#form').addEventListener('keydown', e => { if (e.key === 'Escape' && model) go('picks') });
@@ -849,12 +879,13 @@ function featFor(artist, title, low) {
 // "11B, 116 BPM. Mixes with Codeine, Glue, and You and 2 more."
 function mixLine(f) {
   if (!f) return '';
-  if (!plFeat.length) return label(f) + '.';
+  const lab = label(f).replace(', ', ' · ');
+  if (!plFeat.length) return lab;
   const w = plFeat.filter(p => mixes(f, p)).map(p => p.title);
-  if (w.length) return `${label(f)}. Mixes with ${names(w.slice(0, 2), w.length > 2 ? w.length - 2 : 0, 'songs')}.`;
+  if (w.length) return `${lab} · mixes with <em>${esc(w[0])}</em>${w.length > 1 ? ` and ${w.length - 1} more` : ''}`;
   // nothing mixes cleanly: name the closest song on the playlist
   const near = plFeat.map(p => [distance(f, p), p]).filter(x => x[0] < Infinity).sort((a, b) => a[0] - b[0])[0]?.[1];
-  return `${label(f)}.` + (near ? ` Closest mix ${onPl()}: <em>${esc(near.title)}</em> (${label(near)}).` : '');
+  return lab + (near ? ` · no clean mix; nearest is <em>${esc(near.title)}</em> (${label(near)})` : '');
 }
 
 /* ---------- lyrics ---------- */
@@ -1069,7 +1100,7 @@ function wireLinks(el, info) {
   }
 }
 
-// "32k listeners. Close to Collide, Kidneythieves and 3 more of yours. Lyrics share the body, death."
+// "darkwave · 2019 · 32k listeners" then "For fans of Collide and Kidneythieves, plus 3 more on your playlist."
 // "A, B and 5 more artists on your playlist". a list made from genres or
 // vibes isn't a playlist of yours, so it's "the starting list" there
 const fromWords = () => !!(model?.playlist || shownPl)?.fromWords;
@@ -1085,21 +1116,26 @@ const clip = s => { s = (s || '').replace(/[\s.,;:!?…]+$/, ''); return s.lengt
 function sentence(r) {
   const c = r.c, w = r.why, lines = [];
   // its genre (its top last.fm tag) and year, when they're known
-  const gy = [c.tags?.[0], c.yearOf === c.pick?.title && c.year].filter(Boolean).join(', ');
-  lines.push((gy ? `${esc(gy[0].toUpperCase() + gy.slice(1))}. ` : '') + `${fmt(r.listeners)} listeners. ` + (w.top?.length ? `Similar to ${names(w.top, w.more, 'artists')}.` : `Similar to the artists ${onPl()}.`));
+  // first the facts, small, the way a shop's tag reads: genre · year · listeners
+  lines.push([c.tags?.[0], c.yearOf === c.pick?.title && c.year, r.listeners && `${fmt(r.listeners)} listeners`].filter(Boolean).map(esc).join(' · '));
+  // then why it's here, in the words a friend would use
+  // (its own name is left out: "for fans of Sparklehorse" on a Sparklehorse song says nothing)
+  const top = (w.top || []).filter(x => norm(x) !== norm(c.name));
+  const fans = top.length ? andList(top.map(x => `<em>${esc(x)}</em>`)) : '';
+  lines.push(fans ? `For fans of ${fans}${w.more ? `, plus ${w.more} more ${onPl()}` : ''}.` : `For fans of the artists ${onPl()}.`);
   const L = lyricsOn() && c.lyr && c.lyr.title === c.pick?.title ? c.lyr.match : null;
   const lyr = [];
   if (terms.length) {
     const h = hitsOf(c);
     if (h?.length) {
       const said = h.filter(x => c.lyr.hits.exact.has(x)), close = h.filter(x => !c.lyr.hits.exact.has(x));
-      if (said.length) lyr.push(`Mentions ${said.map(x => `<em>${esc(x)}</em>`).join(', ')}.`);
-      for (const x of close.slice(0, 2)) lyr.push(`Close to <em>${esc(x)}</em>: “${esc(clip(c.lyr.hits.near[x]))}”.`);
-    } else if (h) lyr.push(c.lyr.instrumental ? 'Instrumental.' : c.lyr.text ? 'Nothing close to your words.' : 'No lyrics found to check.');
+      if (said.length) lyr.push(`Sings about ${andList(said.map(x => `<em>${esc(x)}</em>`))}.`);
+      for (const x of close.slice(0, 2)) lyr.push(`“${esc(clip(c.lyr.hits.near[x]))}” (near <em>${esc(x)}</em>)`);
+    } else if (h) lyr.push(c.lyr.instrumental ? 'Instrumental.' : c.lyr.text ? 'Lyrics don\'t touch on your words.' : 'No lyrics found to check.');
   }
-  const inLang = c.lyr?.lang ? ` (in ${cap(c.lyr.lang)})` : '';
-  if (L?.near) lyr.push(`Lyrics${inLang}${L.about.length ? ` about ${L.about.map(esc).join(L.about.some(x => / and /.test(x)) ? ', ' : ' and ')},` : ''} closest to <em>${esc(L.near)}</em> ${onPl()}.`);
-  else if (L?.shared.length) lyr.push(`Lyrics${inLang} share ${L.shared.map(esc).join(', ')}.`);
+  const lyrics = c.lyr?.lang ? `${cap(c.lyr.lang)} lyrics` : 'Lyrics';
+  if (L?.near) lyr.push(`${lyrics}${L.about.length ? ` about ${andList(L.about.map(esc))},` : ''} most like <em>${esc(L.near)}</em> ${onPl()}.`);
+  else if (L?.shared.length) lyr.push(`${lyrics} also about ${andList(L.shared.map(esc))}.`);
   if ((lyricsOn() || terms.length) && c.lyr?.unread && c.lyr.title === c.pick?.title) lyr.push(`Lyrics in ${cap(c.lyr.lang)} that couldn't be translated right now, so they don't count.`);
   if (lyr.length) lines.push(lyr.join(' '));
   if (keysOn() && c.feat && c.feat.title === c.pick?.title) lines.push(mixLine(c.feat));
@@ -1249,10 +1285,10 @@ function paintKeysToggle() {
   const on = keysOn();
   $('#keysOn').checked = on;
   const w = +$('#mixW').value / 100;
-  $('#keysOut').textContent = !on ? `off. Turn on to see each song's key and tempo, and favor songs that mix with ${plNoun()}`
+  $('#keysOut').textContent = !on ? `Turn on to see each song's key and tempo, and favor songs that mix with ${plNoun()}.`
     : !plFeat.length ? "finding your songs' keys first, then this works"
     : !w ? "key and tempo shown, but they don't change the order"
-    : `songs that mix cleanly with a song ${onPl()} go up to ${(1 + 1.5 * w).toFixed(1)}×, ones that clash with every one go down`;
+    : `Songs that mix cleanly with one ${onPl()} move up, up to ${(1 + 1.5 * w).toFixed(1)}×. Songs that clash with all of them move down.`;
   $('.sorts').hidden = !on;
   for (const el of document.querySelectorAll('.kb')) el.hidden = !on;
   paintCtl();
@@ -1677,9 +1713,9 @@ function paintSliders() {
   const lift = Math.min(2.5, Math.pow(2, 1.8 * $('#lyrW').value / 100));
   const reading = on && model && !lyrProfile;
   $('#lyrW').disabled = !!reading;
-  $('#lyrOut').textContent = $('#lyrOn').disabled ? 'not enough lyrics on this playlist to compare'
-    : !on ? 'off. Turn on to also rank by what the lyrics are about (takes longer)' : reading ? `reading the lyrics of ${plNoun()} first, then this works`
-    : `a close lyric match lifts a song up to ${lift.toFixed(1)}×`;
+  $('#lyrOut').textContent = $('#lyrOn').disabled ? 'Not enough lyrics on this playlist to compare.'
+    : !on ? 'Turn on to also rank by what the lyrics are about. Takes longer.' : reading ? `Reading the lyrics of ${plNoun()} first…`
+    : `Songs whose lyrics are close move up, up to ${lift.toFixed(1)}×.`;
 }
 let slideT;
 // after a slider moves, what it did: how many of the top songs are new or moved.
@@ -1695,7 +1731,7 @@ function paintNow() {
   const l = rows.slice(0, PAGE).map(r => r.listeners).filter(Boolean).sort((a, b) => a - b);
   const aim = aimListeners(+$('#niche').value / 100);
   $('#nicheOut').textContent = $('#nicheOut').dataset.aim + (l.length >= 5
-    ? `. The top ${l.length} have ${fmt(l[2])} to ${fmt(l[l.length - 3])}, middle ${fmt(l[l.length >> 1])}${l[l.length >> 1] > aim * 5 ? '. Nothing closer turned up for this one' : ''}.` : '.');
+    ? `. The top ${l.length} mostly have ${fmt(l[2])} to ${fmt(l[l.length - 3])}, typically ${fmt(l[l.length >> 1])}.${l[l.length >> 1] > aim * 5 ? ' There aren\'t enough smaller artists like these to go lower.' : ''}` : '.');
   if (!moveFrom) return;
   const now = rows.slice(0, PAGE).map(r => r.c.key), old = new Set(moveFrom.keys);
   const fresh = now.filter(k => !old.has(k)).length, moved = now.filter((k, i) => old.has(k) && moveFrom.keys[i] !== k).length;

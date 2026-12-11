@@ -1,28 +1,123 @@
 // how a playlist feels, in listeners' own words: the tags people put on its
-// songs on last.fm ("melancholic", "night drive", "ethereal"), with genre
-// names, places and filler left out. genres are on the playlist page already
+// songs on last.fm. only tags that name a mood count ("melancholy", "sad" and
+// "melancholic" are one mood), plus a few that name a time or place to play
+// it ("night drive", "rainy day"). everything else people tag (genres, tv
+// shows, in-jokes, "seen live") is left out, because a list of what's allowed
+// can't let "mtv" through and a list of what isn't always will
 
-import { norm, NOT_MUSIC } from './engine.js';
+import { norm } from './engine.js';
 
-// tags that name a genre, a scene, a format or who's singing, not a feeling.
-// genre words often end a tag ("shoegaze", "darkwave"), so those match anywhere
-const GENRE_END = /(rock|pop|punk|metal|core|wave|gazer?|hop|step|house|techno|tronica|folk|jazz|soul|funk|goth|gothic|synth|noise|beats?|trap|drill|grind|doom|drone|tronic|bass|disco|dub|gospel|blues|grunge|emo|ska)\b/;
-const GENRE = /\b(rap|trance|dnb|edm|electro\w*|indie|alternative|alt|country|r ?and ?b|rnb|reggae\w*|industrial|ebm|ambient|experimental|psych\w*|classical|soundtrack|score|singer|songwriter|spoken word|acoustic|instrumental|garage|lo ?fi|minimal|idm|breakbeat|jungle|grime|afro\w*|latin\w*|anime|game|cover|covers|live|remix\w*|band|duo|vocal\w*|rapper|producer|dj|underground|mainstream|classic|oldies|new|post|neo|proto|avant|art|chamber|baroque|orchestral|opera|choral|christian|worship|world|celtic|medieval|cabaret|musical|broadway|swing|lounge|bossa|samba|tango|salsa|cumbia|dancehall|downtempo|trip|chill ?out|club|dance|eurodance|italo|hardstyle|gabber|breaks|glitch|bit|chiptune|cyberpunk|kraut\w*|stoner|sludge|black|death|thrash|hardcore|screamo|math|midwest|twee|madchester|baggy|jangle|surf|rockabilly|motown|northern|ballad\w*|tagged|spotify|youtube|tiktok|viral|soundcloud|bandcamp|albums?|songs?|tracks?|single|ep|debut|favou?rites?|best|top|great|good|awesome|amazing|perfect|catchy|bangers?|loved?|love it|cool|nice|beautiful|check|seen|heard|my|i|me|own|playlist|radio|wishlist|to listen|female|male|girl|boy|women|men|sovietwave|phonk|hyperpop|nightcore|bubblegum|breakcore|jersey club|amapiano|reggaeton|kpop|jpop)\b/;
-const PLACE = /\b(american|british|english|scottish|irish|welsh|german\w*|french|france|italian|italy|spanish|spain|swed\w*|norw\w*|danish|denmark|finn\w*|iceland\w*|dutch|belgi\w*|pol\w*|russia\w*|ukrain\w*|belarus\w*|soviet\w*|czech|greek|greece|turk\w*|japan\w*|korea\w*|chin\w*|brazil\w*|mexic\w*|argentin\w*|chile\w*|colombia\w*|canad\w*|australia\w*|kiwi|usa|uk|us|nyc|london|berlin|tokyo|manchester|seattle|la|california\w*|texas|detroit|chicago|portland|brooklyn|montreal|toronto|melbourne|paris|scandinavia\w*|nordic|europe\w*|asia\w*|africa\w*)\b/;
+// mood -> the tags that mean it. the words are the ones music writers use
+// (allmusic's and rate your music's moods), not new ones
+const MOODS = {
+  melancholic: ['melancholic', 'melancholy', 'melancholia', 'sad', 'sadness', 'sad songs', 'sorrow', 'sorrowful', 'mournful', 'depressing', 'depressive', 'tearjerker', 'crying', 'depression', 'depressed'],
+  bittersweet: ['bittersweet'],
+  wistful: ['wistful', 'longing', 'yearning', 'sehnsucht'],
+  nostalgic: ['nostalgic', 'nostalgia'],
+  dreamy: ['dreamy', 'dreamlike', 'dream', 'hazy', 'floaty', 'floating'],
+  ethereal: ['ethereal', 'angelic', 'otherworldly', 'heavenly'],
+  atmospheric: ['atmospheric', 'atmosphere', 'soundscape'],
+  dark: ['dark', 'darkness', 'gloomy', 'bleak', 'grim'],
+  brooding: ['brooding', 'moody', 'sombre', 'somber'],
+  haunting: ['haunting', 'haunted', 'ghostly', 'spectral'],
+  eerie: ['eerie', 'creepy', 'spooky', 'unsettling', 'sinister', 'ominous'],
+  cold: ['cold', 'icy', 'frozen', 'frosty', 'detached'],
+  nocturnal: ['nocturnal', 'night', 'nighttime', 'midnight'],
+  hypnotic: ['hypnotic', 'mesmerizing', 'mesmerising', 'trance like', 'trancey', 'repetitive'],
+  trippy: ['trippy', 'surreal', 'druggy', 'woozy'],
+  spacey: ['spacey', 'spacy', 'space', 'cosmic', 'spaced out'],
+  cinematic: ['cinematic', 'filmic'],
+  epic: ['epic', 'anthemic', 'anthem', 'triumphant', 'majestic', 'grandiose'],
+  mysterious: ['mysterious', 'mystical', 'mystic', 'enigmatic'],
+  romantic: ['romantic', 'romance', 'love songs'],
+  sensual: ['sensual', 'sexy', 'seductive', 'sultry', 'steamy'],
+  tender: ['tender', 'gentle', 'soft', 'delicate', 'intimate'],
+  warm: ['warm', 'cozy', 'cosy', 'comforting'],
+  mellow: ['mellow', 'chill', 'chilled', 'laid back', 'laidback', 'easygoing', 'lazy'],
+  calm: ['calm', 'peaceful', 'serene', 'soothing', 'relaxing', 'relaxed', 'tranquil', 'meditative'],
+  introspective: ['introspective', 'reflective', 'contemplative', 'thoughtful', 'pensive'],
+  lonely: ['lonely', 'loneliness', 'alone', 'isolation', 'isolated', 'solitude'],
+  heartbroken: ['heartbreak', 'heartbroken', 'broken heart', 'breakup', 'break up'],
+  emotional: ['emotional', 'emotive', 'moving', 'touching', 'cathartic', 'catharsis'],
+  hopeful: ['hopeful', 'uplifting', 'inspiring', 'inspirational', 'optimistic', 'empowering'],
+  happy: ['happy', 'cheerful', 'joyful', 'joyous', 'feel good', 'feelgood', 'sunny', 'carefree'],
+  playful: ['playful', 'whimsical', 'cute', 'silly', 'goofy', 'fun'],
+  quirky: ['quirky', 'weird', 'strange', 'odd', 'eccentric'],
+  euphoric: ['euphoric', 'euphoria', 'ecstatic', 'blissful', 'bliss'],
+  energetic: ['energetic', 'energy', 'high energy', 'upbeat', 'lively', 'hype', 'hyped', 'pumped'],
+  intense: ['intense', 'powerful', 'heavy', 'explosive'],
+  aggressive: ['aggressive', 'angry', 'anger', 'rage', 'furious', 'violent', 'brutal', 'hostile'],
+  menacing: ['menacing', 'threatening', 'evil'],
+  anxious: ['anxious', 'anxiety', 'tense', 'paranoid', 'nervous', 'claustrophobic', 'frantic'],
+  angsty: ['angst', 'angsty', 'teen angst', 'bitter'],
+  rebellious: ['rebellious', 'defiant', 'rebel'],
+  confident: ['confident', 'swagger', 'cocky', 'badass', 'boastful'],
+  groovy: ['groovy', 'groove', 'funky'],
+  smooth: ['smooth', 'silky', 'velvety', 'sleek'],
+  lush: ['lush', 'sweeping'],
+  raw: ['raw', 'gritty', 'rough'],
+};
+// when or where to play it
+const MOMENTS = {
+  'late nights': ['late night', 'late nights', 'night time', '3am', 'after hours', 'insomnia', 'sleepless'],
+  'night drives': ['night drive', 'night driving', 'driving at night', 'midnight drive'],
+  'driving': ['driving', 'drive', 'road trip', 'roadtrip', 'car music', 'windows down'],
+  'rainy days': ['rain', 'rainy', 'rainy day', 'rainy days', 'rainy night'],
+  'summer': ['summer', 'summery', 'summertime', 'beach', 'sunshine'],
+  'winter': ['winter', 'wintery', 'wintry', 'snow'],
+  'autumn': ['autumn', 'fall', 'autumnal'],
+  'studying': ['study', 'studying', 'focus', 'concentration', 'reading'],
+  'sleep': ['sleep', 'sleeping', 'falling asleep', 'lullaby', 'bedtime'],
+  'working out': ['workout', 'gym', 'running', 'training', 'cardio'],
+  'parties': ['party', 'partying', 'club night', 'pregame'],
+  'dancing': ['dance floor', 'dancefloor', 'danceable', 'dancing'],
+  'mornings': ['morning', 'sunday morning', 'wake up'],
+  'sunsets': ['sunset', 'golden hour', 'dusk'],
+};
+// the moods a genre usually carries, for when listeners haven't tagged any
+// (last.fm keeps about ten tags a song and most are genres). only genres
+// whose mood is fairly settled; "indie" or "rock" alone say little
+const GENRE_MOODS = {
+  'darkwave': ['dark', 'cold', 'brooding'], 'coldwave': ['cold', 'brooding', 'melancholic'], 'minimal wave': ['cold', 'hypnotic'],
+  'post punk': ['brooding', 'dark', 'anxious'], 'gothic rock': ['dark', 'brooding', 'haunting'], 'gothic': ['dark', 'haunting'], 'goth': ['dark', 'haunting'], 'deathrock': ['dark', 'menacing'],
+  'ebm': ['aggressive', 'menacing', 'hypnotic'], 'industrial': ['aggressive', 'menacing', 'dark'], 'aggrotech': ['aggressive', 'menacing'], 'witch house': ['eerie', 'dark', 'hypnotic'],
+  'synthpop': ['nostalgic', 'romantic'], 'new wave': ['nostalgic', 'playful'], 'synthwave': ['nostalgic', 'nocturnal'], 'darksynth': ['menacing', 'nocturnal'], 'vaporwave': ['nostalgic', 'dreamy', 'trippy'],
+  'shoegaze': ['dreamy', 'lush', 'ethereal'], 'dream pop': ['dreamy', 'ethereal', 'wistful'], 'ethereal wave': ['ethereal', 'haunting'], 'slowcore': ['melancholic', 'lonely', 'introspective'], 'sadcore': ['melancholic', 'lonely'],
+  'ambient': ['calm', 'atmospheric'], 'dark ambient': ['eerie', 'dark', 'atmospheric'], 'drone': ['hypnotic', 'atmospheric'], 'post rock': ['cinematic', 'atmospheric', 'epic'],
+  'trip hop': ['nocturnal', 'brooding', 'sensual'], 'downtempo': ['mellow', 'nocturnal'], 'lo fi': ['mellow', 'nostalgic'], 'chillwave': ['nostalgic', 'dreamy', 'mellow'],
+  'emo': ['emotional', 'angsty', 'heartbroken'], 'midwest emo': ['emotional', 'nostalgic', 'wistful'], 'screamo': ['intense', 'emotional'], 'pop punk': ['energetic', 'angsty', 'rebellious'], 'punk': ['rebellious', 'raw', 'energetic'], 'hardcore': ['aggressive', 'intense'],
+  'black metal': ['dark', 'cold', 'aggressive'], 'doom metal': ['dark', 'intense', 'brooding'], 'death metal': ['aggressive', 'menacing'], 'sludge': ['intense', 'menacing'], 'grunge': ['angsty', 'raw'],
+  'phonk': ['menacing', 'aggressive', 'nocturnal'], 'drill': ['menacing', 'confident'], 'trap': ['confident', 'menacing'], 'cloud rap': ['dreamy', 'melancholic', 'nocturnal'], 'hyperpop': ['euphoric', 'playful', 'energetic'],
+  'drum and bass': ['energetic', 'intense'], 'liquid funk': ['euphoric', 'mellow'], 'dubstep': ['aggressive', 'intense'], 'edm': ['euphoric', 'energetic'], 'big room': ['euphoric', 'energetic'], 'trance': ['euphoric', 'hypnotic'], 'techno': ['hypnotic', 'energetic'], 'house': ['groovy', 'euphoric'], 'deep house': ['groovy', 'mellow', 'nocturnal'], 'disco': ['groovy', 'happy'], 'italo disco': ['nostalgic', 'playful'],
+  'neo soul': ['smooth', 'sensual', 'warm'], 'soul': ['warm', 'emotional'], 'r and b': ['sensual', 'smooth'], 'rnb': ['sensual', 'smooth'], 'funk': ['groovy', 'playful'],
+  'folk': ['warm', 'introspective'], 'indie folk': ['wistful', 'warm', 'introspective'], 'singer songwriter': ['introspective', 'tender'], 'americana': ['warm', 'nostalgic'], 'bedroom pop': ['tender', 'wistful', 'dreamy'],
+  'bossa nova': ['mellow', 'romantic'], 'jazz': ['smooth', 'mellow'], 'blues': ['melancholic', 'raw'], 'classical': ['calm', 'emotional'], 'soundtrack': ['cinematic', 'epic'], 'city pop': ['nostalgic', 'happy', 'smooth'],
+};
+// sound profile (genre -> weight, biggest first) -> up to three moods, most shared first
+export function genreMoods(profile) {
+  const score = new Map();
+  for (const [g, w] of [...profile].slice(0, 8)) for (const [i, m] of (GENRE_MOODS[g] || []).entries()) score.set(m, (score.get(m) || 0) + (+w || 1) * (1 - i * 0.2));
+  return [...score].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+}
 
-export const isVibe = (t, names = new Set()) => !!t && t.length > 2 && t.length < 26 && !/\d/.test(t) && !GENRE_END.test(t) && !GENRE.test(t) && !PLACE.test(t) && !NOT_MUSIC.test(t) && !names.has(t);
+const lookup = new Map();
+for (const [kind, table] of [['mood', MOODS], ['moment', MOMENTS]])
+  for (const [word, tags] of Object.entries(table)) for (const t of [word, ...tags]) if (!lookup.has(t)) lookup.set(t, { kind, word });
 
-// pl.tracks -> { tags: [[tag, songs]], read, of }: the feelings its songs
-// are tagged with, most common first. a song's own tags count fully, its
-// artist's half (last.fm keeps about ten tags a song, mostly genres, so the
-// artist's fill in)
+// a tag -> { kind: 'mood' | 'moment', word } or null
+export const moodOf = t => lookup.get(t) || null;
+
+// pl.tracks -> { moods: [[word, songs]], moments: [[word, songs]], read, of }:
+// the moods its songs are tagged with, most common first. a song's own tags
+// count fully, its artist's half (last.fm keeps about ten tags a song, mostly
+// genres, so the artist's fill in). a song counts once per mood however many
+// of that mood's tags it has
 const listOf = d => Array.isArray(d?.toptags?.tag) ? d.toptags.tag : d?.toptags?.tag ? [d.toptags.tag] : [];
 export async function vibesOf(pl, client, { sample = 40 } = {}) {
   const ts = pl.tracks.filter(t => t.artists?.[0] && t.title);
   const step = Math.max(1, ts.length / sample), pick = [];
   for (let i = 0; i < ts.length && pick.length < sample; i += step) pick.push(ts[Math.floor(i)]);
-  const names = new Set(ts.flatMap(t => t.artists.map(norm)));
-  const score = new Map(), songs = new Map(); let read = 0;
+  const score = new Map(), songs = new Map(), kindOf = new Map(); let read = 0;
   const artistTags = new Map();
   const ofArtist = a => { if (!artistTags.has(a)) artistTags.set(a, client.lfm('artist.gettoptags', { artist: a }).then(listOf, () => [])); return artistTags.get(a) };
   await Promise.all(pick.map(async t => {
@@ -30,14 +125,15 @@ export async function vibesOf(pl, client, { sample = 40 } = {}) {
     if (!own.length && !art.length) return;
     read++;
     const mine = new Map();
-    for (const [list, w] of [[own, 1], [art, 0.5]]) for (const x of list.slice(0, 20)) {
-      const n = norm(x.name), c = Math.min(100, +x.count || 0) / 100;
-      if (c < 0.02 || !isVibe(n, names)) continue;
-      mine.set(n, Math.max(mine.get(n) || 0, w * Math.sqrt(c)));
+    for (const [list, w] of [[own, 1], [art, 0.5]]) for (const x of list.slice(0, 30)) {
+      const m = moodOf(norm(x.name)), c = Math.min(100, +x.count || 0) / 100;
+      if (!m || c < 0.02) continue;
+      kindOf.set(m.word, m.kind);
+      mine.set(m.word, Math.max(mine.get(m.word) || 0, w * Math.sqrt(c)));
     }
     for (const [n, v] of mine) { score.set(n, (score.get(n) || 0) + v); songs.set(n, (songs.get(n) || 0) + 1) }
   }));
   const min = read >= 10 ? 2 : 1;
-  const tags = [...score].filter(([n]) => songs.get(n) >= min).sort((a, b) => b[1] - a[1]).map(([n]) => [n, songs.get(n)]);
-  return { tags, read, of: pick.length };
+  const all = [...score].filter(([n]) => songs.get(n) >= min).sort((a, b) => b[1] - a[1]).map(([n]) => [n, songs.get(n)]);
+  return { moods: all.filter(([n]) => kindOf.get(n) === 'mood'), moments: all.filter(([n]) => kindOf.get(n) === 'moment'), read, of: pick.length };
 }
