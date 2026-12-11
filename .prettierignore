@@ -1,0 +1,5 @@
+node_modules
+src/vendor
+src/models
+src-tauri
+*.md
