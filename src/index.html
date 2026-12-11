@@ -1769,6 +1769,21 @@
           margin: 0 0 12px;
         }
       }
+      /* your last.fm username, in settings */
+      .details input.inline {
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid var(--rule);
+        color: var(--ink);
+        padding: 2px 0;
+        width: 16ch;
+        margin-right: 12px;
+        user-select: text;
+      }
+      .details input.inline:focus {
+        outline: 0;
+        border-color: var(--deep);
+      }
     </style>
   </head>
   <body>
@@ -1943,6 +1958,22 @@
                     ></span>
                     <button id="resort" hidden>update the order</button>
                   </div>
+                  <div class="crow" id="freshRow" hidden>
+                    <span class="check">new music</span>
+                    <label class="depth"
+                      >ignore
+                      <input
+                        type="range"
+                        id="freshW"
+                        min="0"
+                        max="100"
+                        value="50"
+                        aria-label="how much new music is favored"
+                      />
+                      favor</label
+                    >
+                    <span class="readout"><span id="freshOut"></span></span>
+                  </div>
                   <label class="about"
                     >lyrics about
                     <input
@@ -2096,6 +2127,18 @@
               <dl class="details">
                 <dt>Spotify</dt>
                 <dd><span id="spstate"></span> <button id="splog" class="link"></button></dd>
+                <dt>Your Last.fm</dt>
+                <dd>
+                  <input
+                    id="lfmUser"
+                    class="inline"
+                    placeholder="your username"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-label="your Last.fm username"
+                  />
+                  <span id="lfmState"></span>
+                </dd>
                 <dt>Last.fm key</dt>
                 <dd><span id="keystate"></span> <button id="rekey">change</button></dd>
                 <dt>Saved answers</dt>
@@ -2302,6 +2345,63 @@
         }
       };
       $('#rekey').onclick = () => showKey(true);
+      /* ---------- your last.fm ---------- */
+      // your most played artists (up to 1000) and how often, from your username.
+      // picks say how well you know each artist, and the "new music" slider
+      // moves the ones you play a lot down
+      let myPlays = null, // Map(artist key -> plays)
+        playsFloor = 0; // the fewest plays among those read: anyone missing has fewer
+      // an artist that isn't among the ones read: 0 plays if the list reached
+      // artists played once, otherwise unknown (null)
+      const playsOf = c => {
+        if (!myPlays) return null;
+        const n = myPlays.get(norm(c.name)) ?? myPlays.get(norm(c.alias || ''));
+        return n ?? (playsFloor <= 1 ? 0 : null);
+      };
+      async function loadMyPlays() {
+        const user = localStorage.getItem('deepcut:lfmuser') || '';
+        $('#lfmUser').value = user;
+        $('#freshRow').hidden = true;
+        myPlays = null;
+        if (!user) {
+          $('#lfmState').textContent = 'Picks can say how often you’ve played each artist.';
+          return;
+        }
+        $('#lfmState').textContent = 'Reading what you’ve played.';
+        // up to 5,000 artists, a thousand at a time
+        const page = p =>
+          client
+            .lfm('user.gettopartists', { user, limit: 1000, page: p, period: 'overall' })
+            .catch(() => null);
+        const first = await page(1);
+        if ((localStorage.getItem('deepcut:lfmuser') || '') !== user) return;
+        if (!Array.isArray(first?.topartists?.artist)) {
+          $('#lfmState').textContent = 'Last.fm doesn’t know that username.';
+          return;
+        }
+        const pages = Math.min(5, +first.topartists['@attr']?.totalPages || 1);
+        const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => page(i + 2)));
+        const list = [first, ...rest].flatMap(d => d?.topartists?.artist || []);
+        myPlays = new Map(list.map(a => [norm(a.name), +a.playcount || 0]));
+        playsFloor = list.length ? +list.at(-1).playcount || 0 : 0;
+        $('#lfmState').textContent =
+          `Read the ${list.length.toLocaleString('en')} artists you’ve played most.`;
+        $('#freshRow').hidden = false;
+        paintSliders();
+        if (model) rerank();
+      }
+      $('#lfmUser').addEventListener('change', () => {
+        localStorage.setItem('deepcut:lfmuser', $('#lfmUser').value.trim());
+        loadMyPlays();
+      });
+      $('#freshW').value = localStorage.getItem('deepcut:freshW') ?? 50;
+      $('#freshW').addEventListener('input', () => {
+        localStorage.setItem('deepcut:freshW', $('#freshW').value);
+        paintSliders();
+        clearTimeout(slideT);
+        slideT = setTimeout(() => rerank(), 160);
+      });
+
       $('#clearcache').onclick = async e => {
         const b = e.currentTarget;
         await cacheClear();
@@ -2599,6 +2699,7 @@
         try {
           // on the web spotify's own api reads the playlist (yours only); the app and preview read the public page
           if (src.vibe) await readVibeInto(src);
+          if (src.kind === 'words') src.depth = +$('#niche').value / 100;
           if (!mine()) return;
           const pl =
             src.kind === 'spotify' && mode === 'web'
@@ -3191,6 +3292,8 @@
         lyrics: lyricsOn() ? +$('#lyrW').value / 100 : 0,
         themeOf,
         wordsOf,
+        fresh: myPlays ? +$('#freshW').value / 100 : 0,
+        playsOf,
       });
       function rerank(reset) {
         if (!model) return;
@@ -3320,9 +3423,17 @@
         const c = r.c,
           w = r.why,
           lines = [];
-        // genre (its top last.fm tag) · year · listeners
+        // genre (its top last.fm tag) · year · listeners · how often you've played them
+        const plays = myPlays ? playsOf(c) : null;
         lines.push(
-          [c.tags?.[0], c.yearOf === c.pick?.title && c.year, r.listeners && `${fmt(r.listeners)} listeners`]
+          [
+            c.tags?.[0],
+            c.yearOf === c.pick?.title && c.year,
+            r.listeners && `${fmt(r.listeners)} listeners`,
+            plays === 0
+              ? 'new to you'
+              : plays && `you've played them ${fmt(plays)} time${plays === 1 ? '' : 's'}`,
+          ]
             .filter(Boolean)
             .map(esc)
             .join(' · ')
@@ -4429,6 +4540,7 @@
           terms.length && `about ${terms.map(t => t.raw).join(', ')}`,
           keysOn() && (mixWeight() ? 'mixing favored' : 'key & BPM shown'),
           keysOn() && sortName,
+          myPlays && +$('#freshW').value > 0 && 'new music favored',
         ]
           .filter(Boolean)
           .join(' · ');
@@ -4440,13 +4552,17 @@
       };
       function paintSliders() {
         paintCtl();
-        for (const s of ['#niche', '#lyrW', '#mixW'])
+        for (const s of ['#niche', '#lyrW', '#mixW', '#freshW'])
           $(s).style.setProperty('--v', (($(s).value - $(s).min) / ($(s).max - $(s).min)) * 100 + '%');
         const aim = Math.pow(10, 6.2 - (2.2 * $('#niche').value) / 100);
         $('#nicheOut').dataset.aim =
           `Aiming for around ${fmt(Math.round(aim / (aim > 1e5 ? 1e4 : 1e3)) * (aim > 1e5 ? 1e4 : 1e3))} listeners`;
         if (model && rows.length) paintNow();
         else $('#nicheOut').textContent = $('#nicheOut').dataset.aim + '.';
+        const fw = +$('#freshW').value / 100;
+        $('#freshOut').textContent = !fw
+          ? 'How well you know each artist doesn’t change the order.'
+          : `Artists you’ve played a lot move down: 100 plays counts ${(1 + fw).toFixed(1)}× against them.`;
         const on = $('#lyrOn').checked && !$('#lyrOn').disabled;
         $('#lyrWrap').hidden = !on;
         const lift = Math.min(2.5, Math.pow(2, (1.8 * $('#lyrW').value) / 100));
@@ -4566,6 +4682,7 @@
       });
 
       /* ---------- start ---------- */
+      loadMyPlays();
       // back where you left off. older versions kept just the link
       try {
         const st = JSON.parse(localStorage.getItem('deepcut:start') || 'null');

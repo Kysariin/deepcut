@@ -165,13 +165,26 @@ const VIBES = (() => {
   );
   def(
     [
+      'hotel',
+      'hotel lobby',
+      'lobby',
+      'boutique',
+      'cocktail bar',
+      'cocktails',
+      'wine bar',
+      'rooftop bar',
+      'lounge',
+    ],
+    ['lounge', 'nu jazz', 'bossa nova', 'downtempo']
+  );
+  def(
+    [
       'work out',
       'workout',
       'working out',
       'gym',
       'lifting',
       'weightlifting',
-      'cardio',
       'exercise',
       'training',
       'pump up',
@@ -196,8 +209,16 @@ const VIBES = (() => {
       'long run',
       'sprint',
       'sprinting',
+      'cardio',
+      'steady state',
+      'zone 2',
+      'treadmill',
+      'elliptical',
+      'spin class',
+      'cycling',
     ],
-    ['drum and bass', 'edm', 'electro house', 'running']
+    // steady cardio: a beat that holds, which is drum and bass or house
+    ['drum and bass', 'house', 'electro house', 'running']
   );
   // "energetic" and "upbeat" as last.fm tags are mostly 2000s pop: these are the sound
   def(
@@ -350,16 +371,30 @@ async function subPhrase(get, w) {
 // taken in turns. a word few people tag with is read as genres and moods
 // instead (`read` says how). fewer songs when you gave songs too, so yours lead.
 // words last.fm doesn't know at all come back as `loose`
+// n of a ranked list, picked at random from its first 2n (at known) to all of
+// it (at obscure), kept in rank order
+function sampleOf(list, n, depth) {
+  const pool = list.slice(0, Math.round(n * 2 + depth * Math.max(0, list.length - n * 2)));
+  if (pool.length <= n) return pool;
+  const picked = new Set();
+  while (picked.size < n) picked.add(Math.floor(Math.random() * pool.length));
+  return [...picked].sort((a, b) => a - b).map(i => pool[i]);
+}
+
 async function fromWords(src, get) {
   const per = src.tracks.length ? 8 : 25;
+  // a tag's top 150, then a different handful of them each search, so the same
+  // words don't always start from the same songs. the further the known–obscure
+  // slider is toward obscure (src.depth, 0..1), the deeper into the 150 it reaches.
   // null: last.fm didn't answer (asked twice), which isn't the same as not knowing the word
+  const depth = src.depth ?? 0.5;
   const top = async (tag, limit = per) => {
     for (let tries = 0; tries < 2; tries++) {
       try {
         const d = JSON.parse(
-          await get(LFM + new URLSearchParams({ method: 'tag.gettoptracks', tag, limit: String(limit) }))
+          await get(LFM + new URLSearchParams({ method: 'tag.gettoptracks', tag, limit: '150' }))
         );
-        if (!d?.error) return arr(d?.tracks?.track);
+        if (!d?.error) return sampleOf(arr(d?.tracks?.track), limit, depth);
       } catch {}
       await new Promise(r => setTimeout(r, 600));
     }
@@ -1236,6 +1271,8 @@ export function rank(
     wordsOf = () => null,
     mix = 0,
     mixOf = () => null,
+    fresh = 0,
+    playsOf = () => null,
   } = {}
 ) {
   const { cands } = model;
@@ -1308,8 +1345,20 @@ export function rank(
           : g === 'jump'
             ? 1 - 0.6 * mix
             : 1 - 0.25 * mix;
+    // new music: an artist you've played a lot moves down, by how much the
+    // slider says. 10 plays costs half as much as 100, which costs half as much as 1000
+    const plays = fresh ? playsOf(c) : null;
+    const freshMult = plays ? 1 / (1 + fresh * 0.5 * Math.log10(1 + plays)) : 1;
     const score =
-      b * tagMult * nicheMult * fbMult * lyrMult * wordMult * mixMult * (keep.has(c.key) ? 100 : 1);
+      b *
+      tagMult *
+      nicheMult *
+      fbMult *
+      lyrMult *
+      wordMult *
+      mixMult *
+      freshMult *
+      (keep.has(c.key) ? 100 : 1);
     rows.push({ c, score, ts, listeners: lis, kept: keep.has(c.key), side: c.side });
   }
   rows.sort((a, b) => b.score - a.score);
