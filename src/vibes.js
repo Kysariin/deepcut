@@ -327,7 +327,26 @@ const TAKE = { mood: [0.55, 2], moment: [0.45, 2], genre: [0.58, 1] };
 // or its free daily allowance is used up), by the small model on this device.
 // [{ kind, word, tag }], or null when neither can run
 export async function readVibe(sentence) {
-  return (await readVibeRemote(sentence)) || (await readVibeHere(sentence));
+  const got = (await readVibeRemote(sentence)) || (await readVibeHere(sentence));
+  // a moment you actually typed ("marathon", "treadmill") beats the one the
+  // model guessed: it likes "working out" for anything sporty
+  const said = saidMoments(sentence);
+  if (!said.length) return got;
+  // ...unless the guess is a closer version of it: "night drives" for "driving"
+  const stems = w =>
+    norm(w)
+      .split(' ')
+      .map(x => x.slice(0, 4));
+  const near = (a, b) => stems(a).some(x => x.length === 4 && stems(b).includes(x));
+  const guessed = (got || []).filter(x => x.kind === 'moment');
+  const moments = said.map(m => guessed.find(g => g.word !== m.word && near(g.word, m.word)) || m);
+  return [...moments, ...(got || []).filter(x => x.kind !== 'moment')];
+}
+function saidMoments(sentence) {
+  const text = ` ${norm(sentence)} `;
+  return Object.entries(MOMENTS)
+    .filter(([w, tags]) => [w, ...tags].some(t => text.includes(` ${norm(t)} `)))
+    .map(([w, tags]) => ({ kind: 'moment', word: w, tag: tags[0] }));
 }
 async function readVibeRemote(sentence) {
   if (!CACHE_URL) return null;
