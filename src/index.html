@@ -3537,7 +3537,7 @@
         const lyrics = c.lyr?.lang ? `${cap(c.lyr.lang)} lyrics` : 'Lyrics';
         if (L?.near)
           lyr.push(
-            `${lyrics}${L.about.length ? ` about ${andList(L.about.map(esc))},` : ''} most like <em>${esc(L.near)}</em> ${onPl()}.`
+            `${lyrics}${L.about.length ? ` about ${andList(L.about.map(esc))},` : ''} most like ${toPl('song', L.near)} ${onPl()}.`
           );
         else if (L?.shared.length) lyr.push(`${lyrics} also about ${andList(L.shared.map(esc))}.`);
         if ((lyricsOn() || terms.length) && c.lyr?.unread && c.lyr.title === c.pick?.title)
