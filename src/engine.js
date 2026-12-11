@@ -913,10 +913,11 @@ const tagsOf = async (lfm, name) => {
 // each artist's top tags (into artistTags) and the playlist's overall sound
 // (into tagProfile, weighted by how much of the playlist the artist is).
 // the heaviest 40 are checked against deezer's genre for their song: when
-// none of their top last.fm tags fits it, last.fm probably has someone else
-// by that name. then deezer's fuller name is tried on last.fm (Lyn ->
-// Lyn Inaizumi), and failing that deezer's genre stands in for the tags.
-// fixed: what was changed, to say so
+// none of their top last.fm tags fits it, last.fm may have someone else by
+// that name, so deezer's fuller name is tried on last.fm (Lyn -> Lyn
+// Inaizumi). otherwise last.fm's tags stand: deezer files a lot of pop under
+// a soundtrack the song was on. deezer's genre only fills in for an artist
+// last.fm has no tags for. fixed: names that were changed, to say so
 function tagJobs(client, list, artistTags, tagProfile, tick = () => {}, fixed = []) {
   const { lfm, dz } = client;
   return list.map(async ([key, s], i) => {
@@ -932,14 +933,12 @@ function tagJobs(client, list, artistTags, tagProfile, tick = () => {}, fixed = 
           alt = await tagsOf(lfm, g.artist);
           if (!alt.size || !fits(alt)) alt = null;
         }
-        if (alt) v = alt;
-        else {
-          const nv = new Map([...v].map(([t, x]) => [t, x * 0.3]));
-          for (const t of rules.flatMap(r => r[2])) nv.set(t, Math.max(nv.get(t) || 0, 1));
-          v = nv;
+        if (alt) {
+          v = alt;
+          fixed.push({ name: s.name, was, genres: g.genres, as: g.artist });
         }
-        fixed.push({ name: s.name, was, genres: g.genres, as: alt ? g.artist : null });
-      } else if (!v.size && rules.length) for (const t of rules.flatMap(r => r[2])) v.set(t, 1);
+      }
+      if (!v.size && rules.length) for (const t of rules.flatMap(r => r[2])) v.set(t, 1);
     }
     for (const [t, x] of v) tagProfile.set(t, (tagProfile.get(t) || 0) + x * s.w);
     if (v.size) artistTags.set(key, v);

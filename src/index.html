@@ -792,6 +792,41 @@
       .why .also:hover {
         color: var(--ink);
       }
+      .why .topl {
+        cursor: pointer;
+      }
+      .why .topl:hover em {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      /* playlist page: rows that narrow the songs table, its filters */
+      .pick {
+        cursor: pointer;
+      }
+      .pick:hover .lab,
+      .hb .lab.pick:hover {
+        color: var(--ink);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .seg {
+        display: inline-flex;
+        gap: 4px;
+      }
+      .bpmf input {
+        font: inherit;
+        width: 5ch;
+        color: var(--ink);
+        background: var(--panel);
+        border: 1px solid var(--rule);
+        padding: 4px 6px;
+        margin: 0 4px;
+      }
+      .filt {
+        font-size: 14px;
+        color: var(--muted);
+        margin: 0 0 10px;
+      }
       .why .ln:first-child {
         color: var(--dim);
       }
@@ -2829,10 +2864,10 @@
             : w.length || m.length
               ? (w.length
                   ? `<p>Listeners call these songs <em>${andList(w.map(esc))}</em>.${w.length < 2 && moodsFromGenres().length ? ` Its genres usually read as <em>${andList(moodsFromGenres().map(esc))}</em>.` : ''}</p>`
-                  : '') +
-                (m.length ? `<p>They tag them for <em>${andList(m.map(esc))}</em>.</p>` : '') +
-                `<p class="note">From the Last.fm tags on ${v.read} of its songs and their artists. Only mood words count, not genres.</p>`
-              : `<p class="note">Listeners on Last.fm tag these songs with genres, not moods.${moodsFromGenres().length ? ` Its genres usually read as <em>${andList(moodsFromGenres().map(esc))}</em>.` : ''}</p>`;
+                  : '') + (m.length ? `<p>They tag them for <em>${andList(m.map(esc))}</em>.</p>` : '')
+              : moodsFromGenres().length
+                ? `<p>Its genres usually read as <em>${andList(moodsFromGenres().map(esc))}</em>.</p>`
+                : '';
       }
       function showPlaylist(pl) {
         flushDig();
@@ -2924,8 +2959,16 @@
         const ks = [...n].sort((a, b) => b[1] - a[1]).slice(0, 8);
         $('#dKeys').innerHTML = ks.length
           ? hbars(ks.map(([k, c]) => [k, c, ks[0][1], c])) +
-            `<p class="note">Camelot keys, from ReccoBeats and Deezer, for ${plFeat.length} of ${shownPl?.tracks.length ?? '?'} songs.${plFeat.some(f => f.heard) ? ` ${plFeat.filter(f => f.heard).length} of them worked out here from Deezer's 30-second preview, so rougher.` : ''}</p>`
+            few(plFeat.length, shownPl?.tracks.length ?? plFeat.length) +
+            (plFeat.some(f => f.heard)
+              ? `<p class="note">${plFeat.filter(f => f.heard).length} worked out from a 30-second preview, so rougher.</p>`
+              : '')
           : '<p class="note">Not looked up yet.</p>';
+        $('#dKeys')
+          .querySelectorAll('.lab')
+          .forEach((el, i) =>
+            pickable(el, `songs in ${ks[i][0]}`, () => filterSongs({ key: ks[i][0] }, true))
+          );
         const b = plFeat.map(f => f.bpm).filter(Boolean);
         paintSorts();
         if (b.length) {
@@ -2935,11 +2978,10 @@
           const bins = [];
           for (let x = lo; x <= hi; x += 10)
             bins.push([x, b.filter(v => Math.min(hi, Math.max(lo, Math.floor(v / 10) * 10)) === x).length]);
-          $('#dTempo').innerHTML =
-            cols(
-              bins.map(([x, c]) => [String(x), c]),
-              bins.length > 10
-            ) + `<p class="note">Songs per 10 BPM. Middle: ${median(b)} BPM.</p>`;
+          $('#dTempo').innerHTML = cols(
+            bins.map(([x, c]) => [String(x), c]),
+            bins.length > 10
+          );
         } else $('#dTempo').innerHTML = '<p class="note">Not looked up yet.</p>';
       }
       let fb = null;
@@ -2985,13 +3027,13 @@
         if (!plFeat.length) return lab;
         const w = plFeat.filter(p => mixes(f, p)).map(p => p.title);
         if (w.length)
-          return `${lab} · mixes with <em>${esc(w[0])}</em>${w.length > 1 ? ` and ${moreOf(w.slice(1))}` : ''}`;
+          return `${lab} · mixes with ${toPl('song', w[0])}${w.length > 1 ? ` and ${moreOf(w.slice(1))}` : ''}`;
         // nothing mixes cleanly: name the closest song on the playlist
         const near = plFeat
           .map(p => [distance(f, p), p])
           .filter(x => x[0] < Infinity)
           .sort((a, b) => a[0] - b[0])[0]?.[1];
-        return lab + (near ? ` · no clean mix; nearest is <em>${esc(near.title)}</em> (${label(near)})` : '');
+        return lab + (near ? ` · no clean mix; nearest is ${toPl('song', near.title)} (${label(near)})` : '');
       }
 
       /* ---------- lyrics ---------- */
@@ -3417,15 +3459,26 @@
         b.textContent = open ? andList(names) : `${names.length} more`;
         b.title = open ? 'show fewer' : names.join(' · ');
       };
+      // an artist or song from the playlist, named in a pick: click to see it there
+      const toPl = (kind, name) =>
+        `<span class="topl" role="button" tabindex="0" data-${kind}="${esc(name)}" title="see it on the playlist page"><em>${esc(name)}</em></span>`;
+      const openOnPl = b => {
+        go('playlist');
+        filterSongs(b.dataset.artist ? { artist: b.dataset.artist } : { song: b.dataset.song }, true);
+      };
       document.addEventListener('click', e => {
         const b = e.target.closest('.also');
         if (b) toggleAlso(b);
+        const t = e.target.closest('.topl');
+        if (t) openOnPl(t);
       });
       document.addEventListener('keydown', e => {
-        const b = e.target.closest?.('.also');
-        if (b && (e.key === 'Enter' || e.key === ' ')) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const b = e.target.closest?.('.also'),
+          t = e.target.closest?.('.topl');
+        if (b || t) {
           e.preventDefault();
-          toggleAlso(b);
+          b ? toggleAlso(b) : openOnPl(t);
         }
       });
       const plNoun = () => (fromWords() ? 'the starting list' : 'your playlist');
@@ -3456,7 +3509,7 @@
         );
         // who it's for, leaving out the artist itself
         const top = (w.top || []).filter(x => norm(x) !== norm(c.name));
-        const fans = top.length ? andList(top.map(x => `<em>${esc(x)}</em>`)) : '';
+        const fans = top.length ? andList(top.map(x => toPl('artist', x))) : '';
         lines.push(
           fans
             ? `For fans of ${fans}${w.rest?.length ? `, plus ${moreOf(w.rest)} ${onPl()}` : ''}.`
@@ -4806,6 +4859,7 @@
         for (const id of ['#aSides', '#aMood', '#aYears', '#aKnown', '#aArtists', '#aSongs'])
           $(id).innerHTML = '<p class="note">Looking…</p>';
         songsAll = false;
+        songFilter = { lo: '', hi: '' };
         ownRun++;
         $('#ownRes').innerHTML = '';
         paintOwnState();
@@ -4883,6 +4937,22 @@
         return s.length ? s[s.length >> 1] : 0;
       };
       // rows of [label, value, max, shown value]; a label can carry a second line
+      // only worth saying when a good share of the songs are missing
+      // a panel row that narrows the songs table to it
+      function pickable(el, what, fn) {
+        el.classList.add('pick');
+        el.tabIndex = 0;
+        el.setAttribute('role', 'button');
+        el.title = 'show ' + what;
+        el.onclick = fn;
+        el.onkeydown = e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            fn();
+          }
+        };
+      }
+      const few = (n, total) => (n < total * 0.9 ? `<p class="note">For ${n} of ${total} songs.</p>` : '');
       const hbars = rows =>
         `<div class="hb${rows.some(r => r[4]) ? ' subs' : ''}">${rows.map(([lab, n, max, shown, sub]) => `<span class="lab">${esc(lab)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="tr" title="${esc(lab)}: ${esc(shown)}"><i style="width:${Math.max(1, pct(n, max))}%"></i></span><span class="v">${esc(shown)}</span>`).join('')}</div>`;
       const cols = (rows, dense) => {
@@ -4903,6 +4973,16 @@
         valence: 'Happiness',
         acoustic: 'Acousticness',
       };
+      // the songs table can be narrowed to one artist, song, key or decade (from
+      // the panels above it, or a name in a pick) and to a tempo range
+      let songFilter = { lo: '', hi: '' },
+        songsA = null;
+      function filterSongs(f, scroll) {
+        songFilter = { lo: '', hi: '', ...f };
+        songsAll = true;
+        if (songsA) paintSongs(songsA);
+        if (scroll) $('#aSongs').scrollIntoView({ block: 'start' });
+      }
       let songSort = { k: null, down: true },
         songsAll = false;
       function paintAnalysis(a, partDone) {
@@ -4935,12 +5015,9 @@
                 ];
               })
             ) +
-            `<p class="note">Artists grouped by their Last.fm tags, checked against Deezer's genre for their songs.</p>` +
             (sd.fixed || [])
-              .map(
-                f =>
-                  `<p class="note">Last.fm's “${esc(f.name)}” is tagged ${esc(f.was.map(tagName).join(', '))}, but Deezer files these songs under ${esc(f.genres.join(', '))}. ${f.as ? `Read as ${esc(f.as)} instead.` : `Went by Deezer's genre instead.`}</p>`
-              )
+              .filter(f => f.as)
+              .map(f => `<p class="note">Read “${esc(f.name)}” as ${esc(f.as)}.</p>`)
               .join('');
         }
 
@@ -4951,15 +5028,21 @@
                 const v = Math.round((100 * r.values.reduce((x, y) => x + y, 0)) / r.values.length);
                 return [MOOD_NAMES[r.k] || r.name, v, 100, String(v)];
               })
-            ) +
-            `<p class="note">Average out of 100, from ReccoBeats, for ${m.n} of ${total} songs. Sort the songs below to see the extremes.</p>`;
+            ) + few(m.n, total);
         } else if (partDone !== 'mood' && !analysis?.running)
           $('#aMood').innerHTML = '<p class="note">ReccoBeats has too few of these songs to say.</p>';
 
         if (y)
           $('#aYears').innerHTML =
-            cols(y.decades.map(([d, n]) => [`${String(d).slice(2)}s`, n])) +
-            `<p class="note">Release years from Deezer, for ${y.n} of ${total} songs. Oldest ${y.oldest.year}, newest ${y.newest.year}, middle ${y.mid}.</p>`;
+            cols(y.decades.map(([d, n]) => [`${String(d).slice(2)}s`, n])) + few(y.n, total);
+        if (y)
+          $('#aYears')
+            .querySelectorAll('.cols > div')
+            .forEach((el, i) =>
+              pickable(el, `songs from the ${String(y.decades[i][0]).slice(2)}s`, () =>
+                filterSongs({ decade: y.decades[i][0] }, true)
+              )
+            );
 
         if (k) {
           const names = {
@@ -4969,9 +5052,8 @@
             'deep cuts': 'Under 50k',
           };
           $('#aKnown').innerHTML =
-            `<p class="big">${fmt(k.mid)}</p><p class="note">Last.fm listeners of the middle artist, counted per song.</p>` +
             hbars(k.bands.map(b => [names[b.name] || b.name, b.n, k.n, pct(b.n, k.n) + '%'])) +
-            `<p class="note">Share of songs by their artist's listeners. <button class="link" id="aMatch">Aim the picks here</button></p>`;
+            `<p class="note"><button class="link" id="aMatch">Aim the picks here</button></p>`;
           $('#aMatch').onclick = () => {
             const v = Math.round(k.niche * 100);
             if (model?.playlist.id === shownPl?.id) {
@@ -4997,7 +5079,12 @@
                 `${x.n}`,
                 x.listeners ? `${fmt(x.listeners)} listeners` : '',
               ])
-            ) + `<p class="note">Songs each. ${a.artists.length} artists in all.</p>`;
+            ) + `<p class="note">${a.artists.length} artists in all.</p>`;
+          $('#aArtists')
+            .querySelectorAll('.lab')
+            .forEach((el, i) =>
+              pickable(el, `songs by ${top[i].name}`, () => filterSongs({ artist: top[i].name }, true))
+            );
         }
         paintSongs(a);
         // the key and tempo section fills from the same lookups, if it hasn't yet
@@ -5044,32 +5131,16 @@
           },
           sortv: (s, a) => lisOf(a, s),
         },
-        { k: 'instrumental', name: 'Instrumental', n: 1, get: s => pc(s.f?.instrumental) },
-        { k: 'speech', name: 'Spoken', n: 1, get: s => pc(s.f?.speech) },
-        { k: 'live', name: 'Live', n: 1, get: s => pc(s.f?.live) },
-        {
-          k: 'loud',
-          name: 'Loudness',
-          n: 1,
-          get: s => (s.f?.loud != null ? s.f.loud + ' dB' : null),
-          sortv: s => s.f?.loud ?? null,
-        },
       ];
       const SORT_MENU = [
         ['', 'playlist order'],
+        ['bpm', 'tempo'],
+        ['key', 'key'],
         ['energy', 'energy'],
         ['dance', 'danceability'],
         ['valence', 'happiness'],
-        ['acoustic', 'acousticness'],
-        ['instrumental', 'instrumental'],
-        ['speech', 'spoken words'],
-        ['live', 'sounds live'],
-        ['loud', 'loudness'],
-        ['bpm', 'tempo'],
-        ['key', 'key'],
         ['year', 'year'],
         ['listeners', 'how well known'],
-        ['title', 'song name'],
         ['artist', 'artist'],
       ];
       // your own songs' lyrics, all of them, read once per playlist when you search them
@@ -5199,7 +5270,18 @@
         const all = [...SONG_COLS, ...EXTRA_COLS],
           c = all.find(x => x.k === songSort.k);
         const cols = EXTRA_COLS.includes(c) ? [...SONG_COLS, c] : SONG_COLS;
-        let rows = a.songs.slice();
+        songsA = a;
+        const F = songFilter;
+        const bpmOf = s => s.f?.bpm || s.bpm || null;
+        let rows = a.songs.filter(
+          s =>
+            (!F.artist || s.t.artists.some(x => norm(x) === norm(F.artist))) &&
+            (!F.song || norm(s.t.title) === norm(F.song)) &&
+            (!F.key || s.f?.cam?.code === F.key) &&
+            (!F.decade || Math.floor(s.year / 10) * 10 === F.decade) &&
+            (!F.lo || (bpmOf(s) && bpmOf(s) >= +F.lo)) &&
+            (!F.hi || (bpmOf(s) && bpmOf(s) <= +F.hi))
+        );
         if (c) {
           const v = c.sortv || c.get;
           rows.sort((x, y) => {
@@ -5214,9 +5296,42 @@
         $('#aSongs').innerHTML =
           `<div class="sortby"><label>Sort by <select id="songSortBy">${SORT_MENU.map(([k, n]) => `<option value="${k}"${(songSort.k || '') === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` +
           (c
-            ? `<button class="link" id="songSortDir">${songSort.down ? 'highest first' : 'lowest first'}</button>`
+            ? `<span class="seg" role="group" aria-label="order">${(['title', 'artist'].includes(c.k)
+                ? [
+                    [false, 'A to Z'],
+                    [true, 'Z to A'],
+                  ]
+                : [
+                    [true, 'high to low'],
+                    [false, 'low to high'],
+                  ]
+              )
+                .map(
+                  ([d, n]) =>
+                    `<button class="tab" data-down="${d}" aria-pressed="${songSort.down === d}">${n}</button>`
+                )
+                .join('')}</span>`
             : '') +
+          `<label class="bpmf">BPM <input id="fLo" inputmode="numeric" placeholder="from" value="${esc(F.lo)}"> to <input id="fHi" inputmode="numeric" placeholder="to" value="${esc(F.hi)}"></label>` +
           `</div>` +
+          (F.artist || F.song || F.key || F.decade || F.lo || F.hi
+            ? `<p class="filt">Showing ${esc(
+                [
+                  F.song ? `“${F.song}”` : 'songs',
+                  F.artist && `by ${F.artist}`,
+                  F.key && `in ${F.key}`,
+                  F.decade && `from the ${String(F.decade).slice(2)}s`,
+                  (F.lo || F.hi) &&
+                    (F.lo && F.hi
+                      ? `at ${F.lo} to ${F.hi} BPM`
+                      : F.lo
+                        ? `at ${F.lo} BPM or more`
+                        : `at ${F.hi} BPM or less`),
+                ]
+                  .filter(Boolean)
+                  .join(' ')
+              )}, ${rows.length} of ${a.songs.length}. <button class="link" id="fClear">show all</button></p>`
+            : '') +
           `<div class="st"><table><thead><tr>${cols.map(x => `<th class="${x.n ? 'n' : ''}"><button data-k="${x.k}" class="${songSort.k === x.k ? 'on' : ''}">${x.name}${songSort.k === x.k ? (songSort.down ? ' ↓' : ' ↑') : ''}</button></th>`).join('')}</tr></thead><tbody>` +
           shown
             .map(
@@ -5228,7 +5343,7 @@
           (rows.length > 25
             ? `<p class="more"><button class="link" id="songsMore">${songsAll ? 'Show fewer' : `Show all ${rows.length}`}</button></p>`
             : '') +
-          `<p class="note">Sort with the menu or a heading. Energy, Dance, Happy and the other measures are out of 100, from ReccoBeats.</p>`;
+          '';
         const sortBy = k => {
           songSort = !k
             ? { k: null, down: true }
@@ -5242,12 +5357,18 @@
           songSort = { k: null, down: true };
           sortBy(e.target.value);
         };
-        const dir = $('#songSortDir');
-        if (dir)
-          dir.onclick = () => {
-            songSort = { ...songSort, down: !songSort.down };
+        for (const b of $('#aSongs').querySelectorAll('.seg button'))
+          b.onclick = () => {
+            songSort = { ...songSort, down: b.dataset.down === 'true' };
             paintSongs(a);
           };
+        for (const id of ['#fLo', '#fHi'])
+          $(id).onchange = () => {
+            songFilter = { ...songFilter, lo: $('#fLo').value.trim(), hi: $('#fHi').value.trim() };
+            paintSongs(a);
+          };
+        const fc = $('#fClear');
+        if (fc) fc.onclick = () => filterSongs({});
         const more = $('#songsMore');
         if (more)
           more.onclick = () => {
