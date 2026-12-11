@@ -27,7 +27,7 @@ type words into "lyrics about" and picks whose lyrics mention them go up. a word
 
 lyrics are compared by meaning, not word lists. a small language model ([all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), 23 mb, in `src/models/`) runs on your device through onnx runtime (`src/vendor/`), so nothing gets sent anywhere and there's no key. each song's lyrics become a vector once and are saved. a pick's lyrics are scored against the playlist's as a whole, and each row says which song on the playlist they're closest to. themes on the playlist page come from matching lyrics against short descriptions in `src/meaning.js`, ranked by how much more the playlist is about each one than ordinary songs are (measured on 417 songs across 30 genres), so love and sadness don't win every time. if the model can't load, the old word lists in `src/themes.js` take over.
 
-the mood words in the summary ("feels dreamy, ethereal") are the tags people put on the songs on last.fm. last.fm keeps about ten tags a song, mostly genres, so plenty of playlists get none.
+the mood line under a playlist's name ("melancholic, dreamy") comes from the tags people put on its songs on last.fm, but only tags that name a mood count, from a fixed list of about 45 (`src/vibes.js`). "sad" and "melancholy" both count as melancholic, and tags like "night drive" or "rainy day" go on a separate "for" line. last.fm keeps about ten tags a song, mostly genres, so when listeners tag fewer than two moods, the line fills in with the moods its genres usually carry (darkwave: dark, cold, brooding), and the playlist page says so.
 
 ## web version
 

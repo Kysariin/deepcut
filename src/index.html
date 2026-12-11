@@ -753,8 +753,8 @@ $('#form').onsubmit = async e => {
 
 let shownPl = null;
 // the moods listeners tag the playlist's songs with on last.fm, when they do
-const NO_VIBES = { moods: [], moments: [], read: 0, of: 0 };
-let plVibes = null; // { id, moods, moments, read, of }
+const NO_VIBES = { moods: [], moments: [], read: 0 };
+let plVibes = null; // { id, moods, moments, read }
 async function loadVibes(pl) {
   plVibes = { id: pl.id, ...NO_VIBES, loading: true }; paintVibes();
   const v = await vibesOf(pl, client).catch(() => null);
@@ -777,7 +777,7 @@ function paintVibes() {
   const v = plVibes, el = $('#aVibes'); if (!el) return;
   const w = vibeWords(), m = momentWords();
   el.innerHTML = !v || v.loading ? '' : w.length || m.length
-    ? (w.length ? `<p>Listeners call these songs <em>${andList(w.map(esc))}</em>.</p>` : '')
+    ? (w.length ? `<p>Listeners call these songs <em>${andList(w.map(esc))}</em>.${w.length < 2 && moodsFromGenres().length ? ` Its genres usually read as <em>${andList(moodsFromGenres().map(esc))}</em>.` : ''}</p>` : '')
       + (m.length ? `<p>They tag them for <em>${andList(m.map(esc))}</em>.</p>` : '')
       + `<p class="note">From the Last.fm tags on ${v.read} of its songs and their artists. Only mood words count, not genres.</p>`
     : `<p class="note">Listeners on Last.fm tag these songs with genres, not moods.${moodsFromGenres().length ? ` Its genres usually read as <em>${andList(moodsFromGenres().map(esc))}</em>.` : ''}</p>`;
@@ -1100,17 +1100,12 @@ function wireLinks(el, info) {
   }
 }
 
-// "darkwave · 2019 · 32k listeners" then "For fans of Collide and Kidneythieves, plus 3 more on your playlist."
-// "A, B and 5 more artists on your playlist". a list made from genres or
+// a pick reads "darkwave · 2019 · 32k listeners", then "For fans of Collide and
+// Kidneythieves, plus 3 more on your playlist." a list made from genres or
 // vibes isn't a playlist of yours, so it's "the starting list" there
 const fromWords = () => !!(model?.playlist || shownPl)?.fromWords;
 const plNoun = () => fromWords() ? 'the starting list' : 'your playlist';
 const onPl = () => fromWords() ? 'in the starting list' : 'on your playlist';
-const names = (xs, more, unit) => {
-  const all = xs.map(x => `<em>${esc(x)}</em>`);
-  const list = more ? `${all.join(', ')} and ${more} more ${more === 1 ? unit.slice(0, -1) : unit}` : all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all.join('');
-  return `${list} ${onPl()}`;
-};
 // up to three lines: who it's close to, what the lyrics have in common, and how it mixes
 const clip = s => { s = (s || '').replace(/[\s.,;:!?…]+$/, ''); return s.length > 60 ? s.slice(0, 57).replace(/\s+\S*$/, '') + '…' : s };
 function sentence(r) {

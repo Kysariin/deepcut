@@ -107,7 +107,7 @@ for (const [kind, table] of [['mood', MOODS], ['moment', MOMENTS]])
 // a tag -> { kind: 'mood' | 'moment', word } or null
 export const moodOf = t => lookup.get(t) || null;
 
-// pl.tracks -> { moods: [[word, songs]], moments: [[word, songs]], read, of }:
+// pl.tracks -> { moods: [[word, songs]], moments: [[word, songs]], read }:
 // the moods its songs are tagged with, most common first. a song's own tags
 // count fully, its artist's half (last.fm keeps about ten tags a song, mostly
 // genres, so the artist's fill in). a song counts once per mood however many
@@ -135,5 +135,5 @@ export async function vibesOf(pl, client, { sample = 40 } = {}) {
   }));
   const min = read >= 10 ? 2 : 1;
   const all = [...score].filter(([n]) => songs.get(n) >= min).sort((a, b) => b[1] - a[1]).map(([n]) => [n, songs.get(n)]);
-  return { moods: all.filter(([n]) => kindOf.get(n) === 'mood'), moments: all.filter(([n]) => kindOf.get(n) === 'moment'), read, of: pick.length };
+  return { moods: all.filter(([n]) => kindOf.get(n) === 'mood'), moments: all.filter(([n]) => kindOf.get(n) === 'moment'), read };
 }
