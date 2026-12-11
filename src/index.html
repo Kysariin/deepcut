@@ -2571,6 +2571,20 @@
         // genres you typed lead: the vibe's own genre guesses only count without them
         let got = await readVibe(src.vibe).catch(() => null);
         if (got && src.words.length) got = got.filter(x => x.kind !== 'genre');
+        // a genre the reader named has to be one last.fm listeners really tag
+        if (got?.some(x => x.kind === 'genre')) {
+          const real = await Promise.all(
+            got.map(x =>
+              x.kind !== 'genre'
+                ? true
+                : client
+                    .lfm('tag.getinfo', { tag: x.tag })
+                    .then(d => +d?.tag?.reach >= 150)
+                    .catch(() => false)
+            )
+          );
+          got = got.filter((_, i) => real[i]);
+        }
         const tags = got?.length
           ? got.map(x => x.tag)
           : src.vibe
@@ -2725,6 +2739,7 @@
           });
           if (!mine()) return;
           model = m;
+          loadSeen(model.playlist.id);
           const fresh = !localStorage.getItem(storeKey());
           restore();
           // the lyric words are the ones in this search, not ones saved from an
@@ -3151,7 +3166,7 @@
       // toward obscure, look one step further out for smaller artists (once per dig)
       async function maybeDeepen() {
         const m = model;
-        if (!m || m.deep || +$('#niche').value < 60) return;
+        if (!m || m.deep || +$('#niche').value < 50) return;
         busy('deepen', 'Looking further out for smaller artists.');
         await deepen(m, client).catch(() => {});
         idle('deepen');
@@ -3294,6 +3309,7 @@
         wordsOf,
         fresh: myPlays ? +$('#freshW').value / 100 : 0,
         playsOf,
+        elsewhere: c => seenIn.get(c.key) || 0,
       });
       function rerank(reset) {
         if (!model) return;
@@ -3951,6 +3967,28 @@
       // shows the same songs in the same order without asking anyone again. digging
       // it again (from the form) is what fetches fresh ones
       const DIG_TTL = 60 * 864e5;
+      // which artists each recent dig showed near the top, so a new dig can
+      // reach past them: the same few names in every dig isn't digging
+      const SEEN = 'deepcut:seen';
+      const seenDigs = () => {
+        try {
+          return JSON.parse(localStorage.getItem(SEEN)) || [];
+        } catch {
+          return [];
+        }
+      };
+      function noteShown(id, top) {
+        const keys = top.filter(r => !r.kept).map(r => r.c.key);
+        const rest = seenDigs().filter(d => d.id !== id);
+        localStorage.setItem(SEEN, JSON.stringify([{ id, keys }, ...rest].slice(0, 40)));
+      }
+      // artist key -> how many other recent digs showed it
+      let seenIn = new Map();
+      function loadSeen(id) {
+        seenIn = new Map();
+        for (const d of seenDigs())
+          if (d.id !== id) for (const k of d.keys) seenIn.set(k, (seenIn.get(k) || 0) + 1);
+      }
       const loadDig = id => cacheGet('dig1:' + id).catch(() => undefined);
       let digT = null,
         digSave = null;
@@ -3960,6 +3998,7 @@
         clearTimeout(digT);
         digSave = () => {
           digSave = null;
+          noteShown(m.playlist.id, rows.slice(0, 15));
           cacheSet(
             'dig1:' + m.playlist.id,
             {
@@ -3991,6 +4030,7 @@
         showPlaylist(pl);
         curSt = r.st;
         model = snap.model;
+        loadSeen(model.playlist.id);
         lyrProfile = snap.lyrProfile || null;
         plFeat = snap.plFeat || [];
         restore();

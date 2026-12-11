@@ -1273,6 +1273,7 @@ export function rank(
     mixOf = () => null,
     fresh = 0,
     playsOf = () => null,
+    elsewhere = () => 0,
   } = {}
 ) {
   const { cands } = model;
@@ -1349,7 +1350,11 @@ export function rank(
     // slider says. 10 plays costs half as much as 100, which costs half as much as 1000
     const plays = fresh ? playsOf(c) : null;
     const freshMult = plays ? 1 / (1 + fresh * 0.5 * Math.log10(1 + plays)) : 1;
+    // shown near the top of other recent digs: a little lower each time, so
+    // a new dig reaches past the usual names
+    const seenMult = 1 / (1 + 0.7 * Math.min(3, elsewhere(c)));
     const score =
+      seenMult *
       b *
       tagMult *
       nicheMult *

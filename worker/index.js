@@ -147,6 +147,8 @@ const sha = async s =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
     .map(b => b.toString(16).padStart(2, '0'))
     .join('');
+// bump when the prompt changes, so saved answers from the old one aren't reused
+const VIBE_PROMPT_V = 2;
 async function vibe(req, env, ctx, c) {
   let body;
   try {
@@ -163,7 +165,8 @@ async function vibe(req, env, ctx, c) {
     genres = list('genres');
   if (!text || !moods.length || !env.AI) return reply(400, '{"error":"nothing to read"}', c);
   const key = new Request(
-      'https://deepcut-cache/vibe/' + (await sha([text.toLowerCase(), moods, moments, genres].join('\n')))
+      'https://deepcut-cache/vibe/' +
+        (await sha([VIBE_PROMPT_V, text.toLowerCase(), moods, moments, genres].join('\n')))
     ),
     cache = caches.default;
   const hit = await cache.match(key);
@@ -176,17 +179,20 @@ async function vibe(req, env, ctx, c) {
           role: 'system',
           content:
             'You help someone find music for a vibe they describe in their own words. ' +
-            'Pick the words that best describe music for it, only from these lists:\n' +
+            'Pick moods and moments only from these lists:\n' +
             `moods: ${moods.join(', ')}\n` +
             `moments (when or where it plays): ${moments.join(', ')}\n` +
-            `genres: ${genres.join(', ')}\n` +
+            'Genres can be any genre or subgenre as listeners tag it on last.fm, lowercase, ' +
+            `for example: ${genres.slice(0, 40).join(', ')}. ` +
+            'Prefer specific subgenres that fit the vibe closely, including its era and place if it names one, over broad ones like pop or rock, ' +
+            'and make one of them a less obvious pick a crate digger would suggest. ' +
             'Take the vibe literally: a season or time of day named in it is the moment. ' +
-            'Choose 1 to 3 moods, 0 to 2 moments, and 0 to 2 genres (a genre only if the vibe points to a sound). ' +
-            'Reply with JSON only, like {"moods":["dreamy"],"moments":["spring"],"genres":[]}.',
+            'Choose 1 to 3 moods, 0 to 2 moments, and 0 to 3 genres (genres only if the vibe points to a sound). ' +
+            'Reply with JSON only, like {"moods":["..."],"moments":["..."],"genres":["..."]}.',
         },
         { role: 'user', content: text },
       ],
-      max_tokens: 120,
+      max_tokens: 160,
       temperature: 0.1,
       chat_template_kwargs: { enable_thinking: false },
       reasoning_effort: 'low',
@@ -200,7 +206,10 @@ async function vibe(req, env, ctx, c) {
     got = {
       moods: keep(j.moods, moods, 3),
       moments: keep(j.moments, moments, 2),
-      genres: keep(j.genres, genres, 2),
+      // any genre, as long as it looks like a tag
+      genres: [...new Set((Array.isArray(j.genres) ? j.genres : []).map(x => String(x).toLowerCase().trim()))]
+        .filter(x => /^[a-z0-9][a-z0-9 &'.-]{1,30}$/.test(x) && x.split(' ').length <= 4)
+        .slice(0, 3),
     };
   } catch (e) {
     return reply(
