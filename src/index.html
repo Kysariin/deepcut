@@ -2479,7 +2479,12 @@
               .filter(Boolean);
         src.vibeTags = tags.filter(t => !src.words.includes(t));
         src.words = [...src.words, ...src.vibeTags];
-        if (got?.length) src.vibeRead = { word: src.vibe, as: got.map(x => x.word) };
+        if (got?.length)
+          src.vibeRead = {
+            word: src.vibe,
+            as: got.map(x => x.word),
+            moments: got.filter(x => x.kind === 'moment').map(x => x.word),
+          };
       }
 
       // once a search runs, the form empties for the next one ("change the search"
@@ -2621,12 +2626,11 @@
           model = m;
           const fresh = !localStorage.getItem(storeKey());
           restore();
-          // lyric words in the search turn lyrics on
-          if (st.lyr) {
-            $('#kw').value = st.lyr;
-            terms = parseWords(st.lyr);
-            $('#lyrOn').checked = true;
-          }
+          // the lyric words are the ones in this search, not ones saved from an
+          // earlier run of it; any there turn lyrics on
+          $('#kw').value = st.lyr || '';
+          terms = parseWords(st.lyr || '');
+          if (st.lyr) $('#lyrOn').checked = true;
           if (pendingNiche != null) {
             $('#niche').value = pendingNiche;
             pendingNiche = null;
@@ -2759,7 +2763,8 @@
         const facts = [
           ['sound', soundText()],
           ['mood', andList(moodWords())],
-          ['for', andList(momentWords())],
+          // when it's for: what your vibe said, else what listeners tag the songs for
+          ['for', andList(read.find(r => r.moments?.length)?.moments || momentWords())],
           ['lyrics', ok && `about ${andList(about)}`],
           ['searched', read.map(r => `“${r.word}” as ${andList(r.as.slice(0, 3))}`).join('; ')],
         ].filter(f => f[1]);

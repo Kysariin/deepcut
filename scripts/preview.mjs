@@ -50,7 +50,10 @@ createServer(async (req, res) => {
       return res.end();
     }
     const body = await readFile(p);
-    res.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'content-type': TYPES[extname(p)] || 'application/octet-stream',
+      'cache-control': 'no-cache',
+    });
     res.end(body);
   } catch (e) {
     console.log('fail', u.searchParams.get('url')?.slice(0, 90), e.cause?.code || e.message);
