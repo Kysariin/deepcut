@@ -1841,8 +1841,12 @@
             /></label>
             <div id="vibeFields" hidden>
               <label class="field"
-                ><span>Genres or vibes <small>separate with commas</small></span>
-                <input id="vibes" spellcheck="false" placeholder="darkwave, rainy day, late night drive"
+                ><span>Genres <small>separate with commas</small></span>
+                <input id="vibes" spellcheck="false" placeholder="darkwave, post-punk, shoegaze"
+              /></label>
+              <label class="field" style="margin-top: 12px"
+                ><span>Vibe <small>optional, in your own words</small></span>
+                <input id="vibe" spellcheck="false" placeholder="driving home at 2am after a breakup"
               /></label>
               <div class="field" style="margin-top: 12px">
                 <span>Songs to steer by <small>optional</small></span>
@@ -2167,7 +2171,7 @@
         cos,
         ABOUT,
       } from './meaning.js';
-      import { vibesOf, genreMoods } from './vibes.js';
+      import { vibesOf, genreMoods, readVibe } from './vibes.js';
       import { features, featureBatcher, mixes, keysMix, tempoMix, label, distance } from './mix.js';
       import { heard } from './listen.js';
       import * as sync from './sync.js';
@@ -2377,7 +2381,7 @@
         $('#startHint').textContent =
           m === 'pl'
             ? 'Finds songs that fit the playlist.'
-            : 'Starts from the top songs for each genre or vibe, then digs from there.';
+            : 'Starts from the top songs for each genre and for the moods in your vibe, then digs from there.';
         if (!$('#songs').children.length) addSong();
       }
       $('#modePl').onclick = () => {
@@ -2420,6 +2424,7 @@
         mode: startMode,
         link: $('#plLink').value.trim(),
         vibes: $('#vibes').value.trim(),
+        vibe: $('#vibe').value.trim(),
         lyr: $('#lyrWords').value.trim(),
         songs: [...$('#songs').children]
           .map(r => [r.querySelector('.sa').value.trim(), r.querySelector('.st').value.trim()])
@@ -2429,6 +2434,7 @@
         setMode(st.mode || 'pl');
         $('#plLink').value = st.link || '';
         $('#vibes').value = st.vibes || '';
+        $('#vibe').value = st.vibe || '';
         $('#lyrWords').value = st.lyr || '';
         $('#songs').innerHTML = '';
         for (const [a, t] of st.songs || []) addSong(a, t);
@@ -2442,9 +2448,27 @@
           .map(w => w.trim().toLowerCase())
           .filter(Boolean);
         const tracks = st.songs.map(([a, t]) => ({ artists: [a], title: t }));
-        if (words.length) return { kind: 'words', words: [...new Set(words)].slice(0, 8), tracks };
+        if (words.length || st.vibe)
+          return { kind: 'words', words: [...new Set(words)].slice(0, 8), tracks, vibe: st.vibe || '' };
         if (tracks.length) return { kind: 'text', tracks };
         return null;
+      }
+
+      // the vibe sentence, read into the mood, moment and genre words it's
+      // closest to (vibes.js), which join the genres as words to dig from.
+      // without the model, its comma-separated words are used as they are
+      async function readVibeInto(src) {
+        status('Reading your vibe.');
+        const got = await readVibe(src.vibe).catch(() => null);
+        const tags = got?.length
+          ? got.map(x => x.tag)
+          : src.vibe
+              .split(',')
+              .map(w => w.trim().toLowerCase())
+              .filter(Boolean);
+        src.vibeTags = tags.filter(t => !src.words.includes(t));
+        src.words = [...src.words, ...src.vibeTags];
+        if (got?.length) src.vibeRead = { word: src.vibe, as: got.map(x => x.word) };
       }
 
       // examples on the start screen: each fills the form and runs it
@@ -2455,9 +2479,9 @@
           st: { mode: 'vibe', vibes: 'darkwave, cyberpunk' },
         },
         {
-          b: 'rainy day, melancholy',
-          d: 'Start from a mood.',
-          st: { mode: 'vibe', vibes: 'rainy day, melancholy' },
+          b: 'staring out the window on a rainy day',
+          d: 'Start from a vibe in your own words.',
+          st: { mode: 'vibe', vibe: 'staring out the window on a rainy day' },
         },
         {
           b: 'post-punk, steered by Joy Division – Disorder',
@@ -2542,6 +2566,8 @@
         status('Reading the playlist.');
         try {
           // on the web spotify's own api reads the playlist (yours only); the app and preview read the public page
+          if (src.vibe) await readVibeInto(src);
+          if (!mine()) return;
           const pl =
             src.kind === 'spotify' && mode === 'web'
               ? await spotify.loadSpotify(src)

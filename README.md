@@ -1,6 +1,6 @@
 # deepcut
 
-finds more songs for a playlist you're making. paste a spotify or deezer playlist link, or start from genres and vibes (`darkwave, rainy day`) with a song or two as `artist – title`, and press **dig**. runs as a small windows app or on the web: https://kysariin.github.io/deepcut/
+finds more songs for a playlist you're making. paste a spotify or deezer playlist link, or start from genres (`darkwave, post-punk`) and a vibe in your own words (`driving home at 2am after a breakup`), with a song or two if you like, and press **find songs**. the vibe is read on your device by the same small model that reads lyrics: it picks the closest mood, moment and genre words (heartbroken, driving) and digs from those. runs as a small windows app or on the web: https://kysariin.github.io/deepcut/
 
 ## things to try
 

@@ -413,18 +413,34 @@ async function fromWords(src, get) {
     throw new Error(
       `Last.fm doesn't know ${src.words.join(', ')} as a genre or vibe. Try another word, or add a song or two as artist – title.`
     );
+  // named by what you typed: the genres that worked, then the vibe as you wrote it
+  const fromVibe = new Set(src.vibeTags || []),
+    typed = src.words.filter(w => !fromVibe.has(w)),
+    genres = typed.filter(w => tags.includes(w));
   const name =
-    [...(tags.length ? tags : src.words)].join(', ') +
+    [...(genres.length ? genres : typed), src.vibe].filter(Boolean).join(', ') +
     (src.tracks.length ? ` + ${src.tracks.length} song${src.tracks.length > 1 ? 's' : ''}` : '');
   return {
-    id: 'words:' + hash(src.words.join(',') + '|' + src.tracks.map(t => t.artists[0] + t.title).join('|')),
+    id:
+      'words:' +
+      hash(
+        src.words.join(',') +
+          '|' +
+          (src.vibe || '') +
+          '|' +
+          src.tracks.map(t => t.artists[0] + t.title).join('|')
+      ),
     name,
     owner: '',
     cover: '',
     tracks,
     tags,
     loose,
-    read: read.filter(r => tags.includes(r.word)),
+    // how each word was searched; the vibe's own words show as one line for the whole sentence
+    read: [
+      ...read.filter(r => tags.includes(r.word) && !fromVibe.has(r.word)),
+      ...(src.vibeRead ? [src.vibeRead] : []),
+    ],
     fromWords: true,
   };
 }

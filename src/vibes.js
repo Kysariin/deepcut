@@ -5,6 +5,7 @@
 // shows, in-jokes) is ignored
 
 import { norm } from './engine.js';
+import { embed, ready, cos } from './meaning.js';
 
 // mood -> the tags that mean it. the moods are allmusic's and rym's words
 const MOODS = {
@@ -43,7 +44,7 @@ const MOODS = {
   cinematic: ['cinematic', 'filmic'],
   epic: ['epic', 'anthemic', 'anthem', 'triumphant', 'majestic', 'grandiose'],
   mysterious: ['mysterious', 'mystical', 'mystic', 'enigmatic'],
-  romantic: ['romantic', 'romance', 'love songs'],
+  romantic: ['romantic', 'romance', 'love songs', 'in love', 'love'],
   sensual: ['sensual', 'sexy', 'seductive', 'sultry', 'steamy'],
   tender: ['tender', 'gentle', 'soft', 'delicate', 'intimate'],
   warm: ['warm', 'cozy', 'cosy', 'comforting'],
@@ -249,4 +250,80 @@ export async function vibesOf(pl, client, { sample = 40 } = {}) {
     moments: all.filter(([n]) => kindOf.get(n) === 'moment'),
     read,
   };
+}
+
+// a vibe in your own words ("driving home at 2am after a breakup") -> the
+// mood, moment and genre words it's closest to in meaning, read by the small
+// model in meaning.js. each word is compared as itself and as each of its
+// first few tags, so "sad" lands on melancholic
+let vibeWordsP;
+function vibeVocab() {
+  return (vibeWordsP ??= (async () => {
+    const items = [
+      ...Object.entries(MOODS).map(([w, tags]) => ({
+        kind: 'mood',
+        word: w,
+        tag: w,
+        texts: [w, ...tags.slice(0, 6)],
+      })),
+      // a moment is searched by its most used tag ("night drive", not "night drives")
+      ...Object.entries(MOMENTS).map(([w, tags]) => ({
+        kind: 'moment',
+        word: w,
+        tag: tags[0],
+        texts: [w, ...tags.slice(0, 6)],
+      })),
+      ...Object.keys(GENRE_MOODS).map(g => ({ kind: 'genre', word: g, tag: g, texts: [`${g} music`] })),
+    ];
+    const flat = items.flatMap(x => x.texts),
+      vs = await embed(flat);
+    let k = 0;
+    for (const x of items) x.vs = x.texts.map(() => vs[k++]);
+    return items;
+  })());
+}
+// a sentence and its pieces: "driving home at 2am after a breakup" is also
+// "driving home", "a breakup", "2am" and so on, which each match more sharply
+const STOP = new Set([
+  'a',
+  'an',
+  'the',
+  'it',
+  'my',
+  'me',
+  'i',
+  'to',
+  'of',
+  'some',
+  'like',
+  'just',
+  'kind',
+  'stuff',
+  'music',
+  'songs',
+  'vibes',
+  'vibe',
+]);
+const piecesOf = s => {
+  const parts = s.split(/,|\b(?:after|while|with|and|in|at|on|for|during|when|but|or)\b/).map(p => p.trim());
+  const words = s.split(/\s+/).filter(w => w.length > 2 && !STOP.has(w));
+  return [...new Set([s, ...parts.filter(p => p && p.split(/\s+/).some(w => !STOP.has(w))), ...words])];
+};
+// how close a word has to come to count, and how many of each to take.
+// genres need a closer match: "gym" shouldn't turn into a genre by accident
+const TAKE = { mood: [0.55, 2], moment: [0.45, 2], genre: [0.58, 1] };
+// up to two moods, two moments and a genre, each only if it's a fair match.
+// null when the model can't run here
+export async function readVibe(sentence) {
+  if (!(await ready())) return null;
+  const vs = await embed(piecesOf(sentence.toLowerCase()));
+  const scored = (await vibeVocab())
+    .map(x => ({ ...x, s: Math.max(...vs.flatMap(v => x.vs.map(w => cos(v, w)))) }))
+    .sort((a, b) => b.s - a.s);
+  return Object.entries(TAKE)
+    .flatMap(([kind, [min, n]]) => {
+      const own = scored.filter(x => x.kind === kind);
+      return own.filter(x => x.s >= min && x.s >= own[0].s - 0.06).slice(0, n);
+    })
+    .map(({ kind, word, tag, s }) => ({ kind, word, tag, s }));
 }
