@@ -139,6 +139,83 @@ async function translate(req, env, ctx, c) {
   return reply(200, out, { ...c, 'X-Cache': 'miss' });
 }
 
+// a vibe in someone's own words ("60 degree spring day") -> moods, moments
+// and genres from the lists the page sends (src/vibes.js keeps them). the
+// model only picks from those lists, so what comes back is always something
+// last.fm can search. cached for 90 days, like translations
+const sha = async s =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+async function vibe(req, env, ctx, c) {
+  let body;
+  try {
+    body = JSON.parse(await req.text());
+  } catch {
+    return reply(400, '{"error":"bad body"}', c);
+  }
+  const text = String(body?.text || '')
+    .slice(0, 300)
+    .trim();
+  const list = k => (Array.isArray(body?.[k]) ? body[k].map(String).slice(0, 200) : []);
+  const moods = list('moods'),
+    moments = list('moments'),
+    genres = list('genres');
+  if (!text || !moods.length || !env.AI) return reply(400, '{"error":"nothing to read"}', c);
+  const key = new Request(
+      'https://deepcut-cache/vibe/' + (await sha([text.toLowerCase(), moods, moments, genres].join('\n')))
+    ),
+    cache = caches.default;
+  const hit = await cache.match(key);
+  if (hit) return reply(200, await hit.text(), { ...c, 'X-Cache': 'hit' });
+  let got;
+  try {
+    const r = await env.AI.run('@cf/google/gemma-4-26b-a4b-it', {
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You help someone find music for a vibe they describe in their own words. ' +
+            'Pick the words that best describe music for it, only from these lists:\n' +
+            `moods: ${moods.join(', ')}\n` +
+            `moments (when or where it plays): ${moments.join(', ')}\n` +
+            `genres: ${genres.join(', ')}\n` +
+            'Take the vibe literally: a season or time of day named in it is the moment. ' +
+            'Choose 1 to 3 moods, 0 to 2 moments, and 0 to 2 genres (a genre only if the vibe points to a sound). ' +
+            'Reply with JSON only, like {"moods":["dreamy"],"moments":["spring"],"genres":[]}.',
+        },
+        { role: 'user', content: text },
+      ],
+      max_tokens: 120,
+      temperature: 0.1,
+      chat_template_kwargs: { enable_thinking: false },
+      reasoning_effort: 'low',
+    });
+    const raw = String(r?.response ?? r?.choices?.[0]?.message?.content ?? '');
+    const j = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+    const keep = (xs, from, n) =>
+      [...new Set((Array.isArray(xs) ? xs : []).map(x => String(x).toLowerCase()))]
+        .filter(x => from.includes(x))
+        .slice(0, n);
+    got = {
+      moods: keep(j.moods, moods, 3),
+      moments: keep(j.moments, moments, 2),
+      genres: keep(j.genres, genres, 2),
+    };
+  } catch (e) {
+    return reply(
+      503,
+      JSON.stringify({ error: 'vibe reading unavailable', why: String(e?.message || e).slice(0, 120) }),
+      c
+    );
+  }
+  const out = JSON.stringify(got);
+  ctx.waitUntil(
+    cache.put(key, new Response(out, { headers: { 'Cache-Control': `public, max-age=${90 * 86400}` } }))
+  );
+  return reply(200, out, { ...c, 'X-Cache': 'miss' });
+}
+
 export default {
   async fetch(req, env, ctx) {
     const origin = req.headers.get('Origin') || '';
@@ -156,15 +233,18 @@ export default {
     if (!c) return reply(403, '{"error":"not allowed"}');
     const path = new URL(req.url).pathname,
       isTr = path === '/translate',
+      isVibe = path === '/vibe',
       isBatch = path === '/batch';
     if (path === '/sync') return sync(req, env, c);
-    if (req.method !== (isTr || isBatch ? 'POST' : 'GET')) return reply(405, '{"error":"wrong method"}', c);
+    if (req.method !== (isTr || isVibe || isBatch ? 'POST' : 'GET'))
+      return reply(405, '{"error":"wrong method"}', c);
 
     if (env.LIMITER) {
       const { success } = await env.LIMITER.limit({ key: req.headers.get('CF-Connecting-IP') || 'anon' });
       if (!success) return reply(429, '{"error":"slow down"}', c);
     }
     if (isTr) return translate(req, env, ctx, c);
+    if (isVibe) return vibe(req, env, ctx, c);
 
     if (isBatch) {
       let urls;

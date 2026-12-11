@@ -6,6 +6,7 @@
 
 import { norm } from './engine.js';
 import { embed, ready, cos } from './meaning.js';
+import { CACHE_URL } from './config.js';
 
 // mood -> the tags that mean it. the moods are allmusic's and rym's words
 const MOODS = {
@@ -79,8 +80,12 @@ const MOMENTS = {
   driving: ['driving', 'drive', 'road trip', 'roadtrip', 'car music', 'windows down'],
   'rainy days': ['rain', 'rainy', 'rainy day', 'rainy days', 'rainy night'],
   summer: ['summer', 'summery', 'summertime', 'beach', 'sunshine'],
+  spring: ['spring', 'springtime', 'blossom'],
   winter: ['winter', 'wintery', 'wintry', 'snow'],
   autumn: ['autumn', 'fall', 'autumnal'],
+  christmas: ['christmas', 'xmas', 'holiday', 'holidays'],
+  halloween: ['halloween', 'spooky season'],
+  'coffee shops': ['coffee shop', 'cafe', 'coffeehouse', 'coffee'],
   studying: ['study', 'studying', 'focus', 'concentration', 'reading'],
   sleep: ['sleep', 'sleeping', 'falling asleep', 'lullaby', 'bedtime'],
   'working out': ['workout', 'gym', 'running', 'training', 'cardio'],
@@ -312,9 +317,40 @@ const piecesOf = s => {
 // how close a word has to come to count, and how many of each to take.
 // genres need a closer match: "gym" shouldn't turn into a genre by accident
 const TAKE = { mood: [0.55, 2], moment: [0.45, 2], genre: [0.58, 1] };
-// up to two moods, two moments and a genre, each only if it's a fair match.
-// null when the model can't run here
+// first by cloudflare's text model through the shared cache (worker/index.js),
+// which understands a whole sentence; then, if that can't answer (no cache,
+// or its free daily allowance is used up), by the small model on this device.
+// [{ kind, word, tag }], or null when neither can run
 export async function readVibe(sentence) {
+  return (await readVibeRemote(sentence)) || (await readVibeHere(sentence));
+}
+async function readVibeRemote(sentence) {
+  if (!CACHE_URL) return null;
+  try {
+    const r = await fetch(CACHE_URL + 'vibe', {
+      method: 'POST',
+      body: JSON.stringify({
+        text: sentence,
+        moods: Object.keys(MOODS),
+        moments: Object.keys(MOMENTS),
+        genres: Object.keys(GENRE_MOODS),
+      }),
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const got = [
+      ...(j.moods || []).map(w => ({ kind: 'mood', word: w, tag: w })),
+      ...(j.moments || []).map(w => ({ kind: 'moment', word: w, tag: MOMENTS[w]?.[0] || w })),
+      ...(j.genres || []).map(w => ({ kind: 'genre', word: w, tag: w })),
+    ];
+    return got.length ? got : null;
+  } catch {
+    return null;
+  }
+}
+// on this device: up to two moods, two moments and a genre, each only if
+// it's a fair match. null when the model can't run here
+async function readVibeHere(sentence) {
   if (!(await ready())) return null;
   const vs = await embed(piecesOf(sentence.toLowerCase()));
   const scored = (await vibeVocab())
@@ -325,5 +361,5 @@ export async function readVibe(sentence) {
       const own = scored.filter(x => x.kind === kind);
       return own.filter(x => x.s >= min && x.s >= own[0].s - 0.06).slice(0, n);
     })
-    .map(({ kind, word, tag, s }) => ({ kind, word, tag, s }));
+    .map(({ kind, word, tag }) => ({ kind, word, tag }));
 }

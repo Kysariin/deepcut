@@ -1861,6 +1861,7 @@
             <div class="startgo">
               <button class="go" id="dig" type="submit">find songs</button
               ><button type="button" class="link" id="anBtn">or just analyze it</button
+              ><button type="button" class="link" id="clearStart">clear</button
               ><span class="hint" id="startHint"></span>
             </div>
           </form>
@@ -2459,7 +2460,9 @@
       // without the model, its comma-separated words are used as they are
       async function readVibeInto(src) {
         status('Reading your vibe.');
-        const got = await readVibe(src.vibe).catch(() => null);
+        // genres you typed lead: the vibe's own genre guesses only count without them
+        let got = await readVibe(src.vibe).catch(() => null);
+        if (got && src.words.length) got = got.filter(x => x.kind !== 'genre');
         const tags = got?.length
           ? got.map(x => x.tag)
           : src.vibe
@@ -2470,6 +2473,18 @@
         src.words = [...src.words, ...src.vibeTags];
         if (got?.length) src.vibeRead = { word: src.vibe, as: got.map(x => x.word) };
       }
+
+      // once a search runs, the form empties for the next one ("change the search"
+      // brings a dig's own back). "clear" does the same by hand
+      function clearStart() {
+        fillStart({ mode: startMode });
+        localStorage.setItem('deepcut:start', JSON.stringify({ mode: startMode }));
+      }
+      $('#clearStart').onclick = () => {
+        setEditing(null);
+        clearStart();
+        (startMode === 'pl' ? $('#plLink') : $('#vibes')).focus();
+      };
 
       // examples on the start screen: each fills the form and runs it
       const TRIES = [
@@ -2512,12 +2527,16 @@
         li.firstChild.onclick = () => {
           fillStart(t.st);
           pendingNiche = t.niche ?? null;
-          if (t.keys) setKeys(true);
+          if (t.keys) {
+            setKeys(true);
+            pendingKeys = true;
+          }
           $('#form').requestSubmit();
         };
         $('#tries').appendChild(li);
       }
-      let pendingNiche = null;
+      let pendingNiche = null,
+        pendingKeys = false;
 
       // a dig in progress. starting another (or opening one from the library)
       // takes over: the old one stops asking for anything new and its answer is dropped
@@ -2573,12 +2592,15 @@
               ? await spotify.loadSpotify(src)
               : await loadPlaylist(src, get);
           if (!mine()) return;
-          localStorage.setItem('deepcut:start', JSON.stringify(st));
           const was = editing;
           setEditing(null);
+          clearStart();
           remember(pl, st, was);
           showPlaylist(pl);
           curSt = st;
+          // mixing starts off on each new search (the "for mixing" example turns it on)
+          if (!pendingKeys) setKeys(false);
+          pendingKeys = false;
           // your songs' keys start now, at low priority: deezer is free while last.fm works
           if (keysOn()) loadKeys(pl).catch(() => {});
           status('Asking Last.fm and Deezer who sounds close.');
@@ -2591,9 +2613,11 @@
           model = m;
           const fresh = !localStorage.getItem(storeKey());
           restore();
+          // lyric words in the search turn lyrics on
           if (st.lyr) {
             $('#kw').value = st.lyr;
             terms = parseWords(st.lyr);
+            $('#lyrOn').checked = true;
           }
           if (pendingNiche != null) {
             $('#niche').value = pendingNiche;
@@ -2662,7 +2686,9 @@
         if (tagged.length >= 2) return tagged.slice(0, 3);
         return [...new Set([...tagged, ...moodsFromGenres()])].slice(0, 3);
       }
-      const andList = xs => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs.join(''));
+      // "a and b", "a, b, and c"
+      const andList = xs =>
+        xs.length > 2 ? `${xs.slice(0, -1).join(', ')}, and ${xs.at(-1)}` : xs.join(' and ');
       function paintVibes() {
         const v = plVibes,
           el = $('#aVibes');
@@ -3665,6 +3691,8 @@
       function go(v) {
         if (ON_PL.includes(v) && !model && !digging && !(v === 'playlist' && shownPl)) v = 'new';
         const moved = v !== view;
+        // a preview stops when you go to another section
+        if (moved) $('#audio').pause();
         view = v;
         $('#form').hidden = v !== 'new';
         $('#hello').hidden = v !== 'new';
@@ -3833,9 +3861,8 @@
         prog(null);
         status('');
         const pl = snap.model.playlist;
-        fillStart(r.st);
         setEditing(null);
-        localStorage.setItem('deepcut:start', JSON.stringify(r.st));
+        clearStart();
         remember(pl, r.st);
         showPlaylist(pl);
         curSt = r.st;
@@ -4549,7 +4576,7 @@
         const n = id && recents().find(r => r.id === id)?.name;
         $('#editNote').hidden = !id;
         $('#editNote').innerHTML = id
-          ? `Changing the search for “${esc(n || 'this')}”. Finding songs updates it in recent. <button type="button" id="editFresh">start something new instead</button>`
+          ? `Changing the search for “${esc(n || 'this')}”. Finding songs updates it in your library. <button type="button" id="editFresh">start something new instead</button>`
           : '';
         if (id)
           $('#editFresh').onclick = () => {
@@ -4968,7 +4995,7 @@
                       .map(([w, , line]) => `<p>Close to <em>${esc(w)}</em>: “${esc(clip(line || ''))}”.</p>`)
                       .join('') +
                     (about.length
-                      ? `<p class="by">About ${about.map(esc).join(about.some(x => / and /.test(x)) ? ', ' : ' and ')}${s.ly.lang ? ` (in ${cap(s.ly.lang)})` : ''}.</p>`
+                      ? `<p class="by">About ${andList(about.map(esc))}${s.ly.lang ? ` (in ${cap(s.ly.lang)})` : ''}.</p>`
                       : '') +
                     `</li>`
                   );
